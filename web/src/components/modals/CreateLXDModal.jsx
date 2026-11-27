@@ -28,7 +28,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
     storage_pool: '',
     network: '',
     privileged: false,
-    nesting: true,
+    nesting: false,
     cpu_allowance: '',
     memory_swap: true
   });
@@ -52,7 +52,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
       .then(data => {
         if (Array.isArray(data)) {
           setStoragePools(data);
-          setForm(prev => ({ ...prev, storage_pool: prev.storage_pool || (data[0]?.name || 'default') }));
+          setForm(prev => ({ ...prev, storage_pool: prev.storage_pool || (data[0]?.name || '') }));
         }
       })
       .catch(console.error);
@@ -62,7 +62,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
       .then(data => {
         if (Array.isArray(data) && data.length) {
           setNetworks(data);
-          const preferred = data.find(n => n.name === 'lxdbr0') || data[0];
+          const preferred = data.find(n => n.name === 'lxdbr0') || data[0]; // harmless preference, not a fabrication
           setForm(prev => ({ ...prev, network: prev.network || preferred.name }));
         }
       })
@@ -92,13 +92,16 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   };
 
   const handleNameChange = (val) => {
-    const sanitized = val.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-');
-    setForm({ ...form, name: sanitized });
+    // match backend lxd.validName: ^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$
+    let s = val.toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/-+/g, '-');
+    s = s.replace(/^[-_]+/, '').replace(/[-_]+$/, '');
+    setForm({ ...form, name: s });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) return addToast('error', t('wizard.nameRequired'));
+    if (!/^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$/.test(form.name)) return addToast('error', t('wizard.nameRequired'));
 
     setIsDeploying(true);
     setDeployLogs([]);
@@ -143,7 +146,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
         }
       }
 
-      if (res.ok || isSuccess) {
+      if (isSuccess) {
         setTimeout(() => {
           setIsDeploying(false);
           setCreatedSuccessData({
@@ -392,7 +395,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {nodes.map(n => {
                         const isSelected = form.node_id === n.id;
-                        const lxdsCount = (n.lxds || n.instances || []).length;
+                        const lxdsCount = (n.instances || []).length;
                         return (
                           <div
                             key={n.id}
@@ -407,7 +410,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                                 <span className="font-bold text-foreground font-mono text-xs">{n.name}</span>
                               </div>
                               <p className="text-[11px] font-mono text-muted-foreground">
-                                IP: {n.ip || '127.0.0.1'} · {lxdsCount} LXD
+                                IP: {n.ip || '—'} · {lxdsCount} LXD
                               </p>
                             </div>
                             {n.is_master ? <Badge variant="info">{t('common.master')}</Badge> : <Badge variant="outline">{t('common.worker')}</Badge>}
@@ -663,7 +666,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                         {t('wizard.storagePool')}
                       </label>
                       <Select value={form.storage_pool} onChange={(e) => setForm({ ...form, storage_pool: e.target.value })} className="h-9">
-                        {(storagePools.length ? storagePools : [{ name: 'default', driver: 'dir' }]).map(p => (
+                        {storagePools.map(p => (
                           <option key={p.name} value={p.name}>{p.name} ({p.driver})</option>
                         ))}
                       </Select>
@@ -674,7 +677,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                         {t('wizard.networkBridge')}
                       </label>
                       <Select value={form.network} onChange={(e) => setForm({ ...form, network: e.target.value })} className="h-9">
-                        {(networks.length ? networks : [{ name: 'lxdbr0', type: 'bridge' }]).map(n => (
+                        {networks.map(n => (
                           <option key={n.name} value={n.name}>{n.name} ({n.type})</option>
                         ))}
                       </Select>
@@ -767,7 +770,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.targetNode')}</span>
-                      <span className="text-foreground font-bold">{targetNodeName} ({targetNode?.ip || '127.0.0.1'})</span>
+                      <span className="text-foreground font-bold">{targetNodeName} ({targetNode?.ip || '—'})</span>
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.osLabel')}</span>
@@ -779,7 +782,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.storageNetwork')}</span>
-                      <span className="text-cyan-400 font-bold">{form.storage_pool || 'default'} / {form.network || 'lxdbr0'}</span>
+                      <span className="text-cyan-400 font-bold">{form.storage_pool || '—'} / {form.network || '—'}</span>
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.hwSpecs')}</span>

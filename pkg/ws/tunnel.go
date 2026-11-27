@@ -1,16 +1,20 @@
 package ws
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"lxd-manager-dashboard/pkg/lxd"
 )
+
+// WSReadLimit caps a single websocket message size.
+const WSReadLimit = 4 << 20 // 4 MiB
 
 type MessageType string
 
@@ -27,12 +31,12 @@ const (
 )
 
 type WSMessage struct {
-	Type     MessageType     `json:"type"`
-	NodeID   string          `json:"node_id,omitempty"`
-	ReqID    string          `json:"req_id,omitempty"`
-	Action   string          `json:"action,omitempty"`
-	Payload  json.RawMessage `json:"payload,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Type    MessageType     `json:"type"`
+	NodeID  string          `json:"node_id,omitempty"`
+	ReqID   string          `json:"req_id,omitempty"`
+	Action  string          `json:"action,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	Error   string          `json:"error,omitempty"`
 }
 
 type HeartbeatPayload struct {
@@ -69,19 +73,51 @@ type AgentConnection struct {
 	LastSeen  time.Time
 	HostStats lxd.HostStats
 	Instances []lxd.Instance
-	mu        sync.Mutex
+	mu        sync.Mutex // guards writes to Conn AND HostStats/Instances/LastSeen
+}
+
+// LockedCopy returns a copy of dynamic fields under lock (fixes data race).
+func (a *AgentConnection) Snapshot() (hostStats lxd.HostStats, instances []lxd.Instance, lastSeen time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.HostStats, append([]lxd.Instance(nil), a.Instances...), a.LastSeen
+}
+
+type rpcWaiter struct {
+	ch     chan WSMessage
+	nodeID string
+}
+
+type termSession struct {
+	conn   *websocket.Conn
+	nodeID string
+	mu     sync.Mutex // gorilla: one concurrent writer
+}
+
+func (t *termSession) write(msg []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.conn.WriteMessage(websocket.TextMessage, msg)
 }
 
 type Hub struct {
 	Agents       sync.Map // string (NodeID) -> *AgentConnection
-	rpcWaiters   sync.Map // string (ReqID) -> chan WSMessage
-	termSessions sync.Map // string (ReqID) -> *websocket.Conn (Web Browser UI Conn)
-	upgrader     websocket.Upgrader
-	mu           sync.RWMutex
+	rpcWaiters   sync.Map // string (ReqID) -> *rpcWaiter
+	termSessions sync.Map // string (ReqID) -> *termSession
 }
 
-func (h *Hub) RegisterTermSession(sessionID string, conn *websocket.Conn) {
-	h.termSessions.Store(sessionID, conn)
+func randomID(prefix string) string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// crypto/rand on linux effectively never fails; don't fall back to predictable
+		panic("crypto/rand unavailable")
+	}
+	return prefix + hex.EncodeToString(b)
+}
+
+func (h *Hub) RegisterTermSession(sessionID string, conn *websocket.Conn, nodeID string) {
+	conn.SetReadLimit(WSReadLimit)
+	h.termSessions.Store(sessionID, &termSession{conn: conn, nodeID: nodeID})
 }
 
 func (h *Hub) UnregisterTermSession(sessionID string) {
@@ -99,30 +135,38 @@ func (h *Hub) SendWSMessage(nodeID string, msg WSMessage) error {
 }
 
 func NewHub() *Hub {
-	return &Hub{
-		upgrader: websocket.Upgrader{
-			CheckOrigin: func(r *http.Request) bool { return true },
-		},
-	}
+	return &Hub{}
 }
 
 func (h *Hub) RegisterAgentConn(nodeID, nodeName string, conn *websocket.Conn) *AgentConnection {
+	conn.SetReadLimit(WSReadLimit)
 	agent := &AgentConnection{
 		NodeID:   nodeID,
 		NodeName: nodeName,
 		Conn:     conn,
 		LastSeen: time.Now(),
 	}
+	// Replace any existing conn for this node; close the old one (real agent reconnect).
+	if old, ok := h.Agents.Load(nodeID); ok {
+		old.(*AgentConnection).Conn.Close()
+	}
 	h.Agents.Store(nodeID, agent)
 	log.Printf("🔌 Agent connected & registered -> Node ID: %s (%s)", nodeID, nodeName)
 	return agent
 }
 
-func (h *Hub) UnregisterAgentConn(nodeID string) {
-	if val, ok := h.Agents.LoadAndDelete(nodeID); ok {
+// UnregisterAgentConn removes nodeID only if `conn` is the currently registered
+// connection (prevents a stale/duplicate conn from evicting the real agent).
+func (h *Hub) UnregisterAgentConn(nodeID string, conn *websocket.Conn) {
+	if val, ok := h.Agents.Load(nodeID); ok {
 		agent := val.(*AgentConnection)
-		agent.Conn.Close()
-		log.Printf("🔌 Agent disconnected -> Node ID: %s", nodeID)
+		if conn != nil && agent.Conn != conn {
+			return
+		}
+		if h.Agents.CompareAndDelete(nodeID, agent) {
+			agent.Conn.Close()
+			log.Printf("🔌 Agent disconnected -> Node ID: %s", nodeID)
+		}
 	}
 }
 
@@ -137,11 +181,10 @@ func (h *Hub) GetAgent(nodeID string) (*AgentConnection, bool) {
 func (h *Hub) ClusterBroadcastUpdate() {
 	h.Agents.Range(func(key, value interface{}) bool {
 		agent := value.(*AgentConnection)
-		reqID := fmt.Sprintf("req_update_%d", time.Now().UnixNano())
 		msg := WSMessage{
 			Type:   MsgRPCReq,
 			NodeID: agent.NodeID,
-			ReqID:  reqID,
+			ReqID:  randomID("req_update_"),
 			Action: "self_update",
 		}
 		agent.mu.Lock()
@@ -158,7 +201,7 @@ func (h *Hub) SendRPC(nodeID string, action string, payload RPCReqPayload, timeo
 		return nil, fmt.Errorf("node agent '%s' is not connected", nodeID)
 	}
 
-	reqID := fmt.Sprintf("req_%d", time.Now().UnixNano())
+	reqID := randomID("req_")
 	payloadBytes, _ := json.Marshal(payload)
 
 	msg := WSMessage{
@@ -170,7 +213,7 @@ func (h *Hub) SendRPC(nodeID string, action string, payload RPCReqPayload, timeo
 	}
 
 	ch := make(chan WSMessage, 1)
-	h.rpcWaiters.Store(reqID, ch)
+	h.rpcWaiters.Store(reqID, &rpcWaiter{ch: ch, nodeID: nodeID})
 	defer h.rpcWaiters.Delete(reqID)
 
 	agent.mu.Lock()
@@ -193,7 +236,9 @@ func (h *Hub) SendRPC(nodeID string, action string, payload RPCReqPayload, timeo
 }
 
 func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
+	agent.mu.Lock()
 	agent.LastSeen = time.Now()
+	agent.mu.Unlock()
 
 	switch msg.Type {
 	case MsgHeartbeat:
@@ -207,22 +252,32 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 
 	case MsgRPCResp:
 		if chVal, ok := h.rpcWaiters.Load(msg.ReqID); ok {
-			ch := chVal.(chan WSMessage)
-			ch <- msg
+			w := chVal.(*rpcWaiter)
+			// Only accept a response from the node the request was sent to.
+			if w.nodeID == agent.NodeID {
+				select {
+				case w.ch <- msg:
+				default:
+				}
+			}
 		}
 
 	case MsgTermData, MsgTermClose:
-		if termConnVal, ok := h.termSessions.Load(msg.ReqID); ok {
-			termConn := termConnVal.(*websocket.Conn)
+		if termVal, ok := h.termSessions.Load(msg.ReqID); ok {
+			term := termVal.(*termSession)
+			// Only the agent the session was opened on can drive/close it.
+			if term.nodeID != agent.NodeID {
+				return
+			}
 			if msg.Type == MsgTermClose {
-				termConn.Close()
+				term.conn.Close()
 				h.termSessions.Delete(msg.ReqID)
 			} else {
 				var decodedData string
 				if err := json.Unmarshal(msg.Payload, &decodedData); err == nil {
-					_ = termConn.WriteMessage(websocket.TextMessage, []byte(decodedData))
+					_ = term.write([]byte(decodedData))
 				} else {
-					_ = termConn.WriteMessage(websocket.TextMessage, []byte(msg.Payload))
+					_ = term.write(msg.Payload)
 				}
 			}
 		}
@@ -231,3 +286,6 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 		log.Printf("Received message type '%s' from node %s", msg.Type, agent.NodeID)
 	}
 }
+
+// NewSessionID returns an unguessable session id.
+func NewSessionID(prefix string) string { return randomID(prefix) }

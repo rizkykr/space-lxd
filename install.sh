@@ -3,7 +3,7 @@
 # Space LXD Dashboard - Production Installation & Deployment Script
 # 🚀 Automated One-Line Setup for LXD Control Plane & Worker Nodes
 # ==============================================================================
-set -e
+set -euo pipefail
 
 COLOR_RESET="\033[0m"
 COLOR_GREEN="\033[1;32m"
@@ -344,7 +344,7 @@ build_project() {
 
   if [ -d "${ROOT_DIR}/web" ] && command -v npm >/dev/null 2>&1; then
     info "Building React Frontend UI..."
-    (cd "${ROOT_DIR}/web" && npm install --legacy-peer-deps && npm run build)
+    (cd "${ROOT_DIR}/web" && npm ci --no-audit --no-fund && npm run build)
   fi
 
   info "Building Master & Agent Go Binaries..."
@@ -363,6 +363,10 @@ setup_systemd() {
     ROOT_DIR="/opt/space-lxd"
   fi
   PORT="${PORT:-9090}"
+  JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+  if [ ${#JWT_SECRET} -lt 32 ]; then
+    echo "Could not generate a strong JWT_SECRET" >&2; exit 1
+  fi
 
   cat <<EOF | tee /etc/systemd/system/lxd-manager-master.service >/dev/null
 [Unit]
@@ -379,6 +383,7 @@ Environment="PORT=${PORT}"
 Environment="HOME=${SPACE_HOME}"
 Environment="LXD_SOCKET=${LXD_SOCKET}"
 Environment="PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="JWT_SECRET=${JWT_SECRET}"
 ExecStart=${ROOT_DIR}/bin/lxd-manager-master
 Restart=always
 RestartSec=3
@@ -390,8 +395,9 @@ EOF
 
   # Konfigurasi Sudoers agar service user space-lxd bisa merestart daemon & rebuild saat update
   if [ -d "/etc/sudoers.d" ]; then
+    # Minimal, restricted sudo. No wildcard paths, no chown/chmod-to-self on arbitrary targets.
     cat <<EOF | tee /etc/sudoers.d/space-lxd >/dev/null
-${SPACE_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart lxd-manager-master, /bin/systemctl restart lxd-manager-master, /usr/bin/systemctl restart lxd-manager-agent, /bin/systemctl restart lxd-manager-agent, /usr/bin/systemctl daemon-reload, /bin/systemctl daemon-reload, /usr/bin/chown -R ${SPACE_USER}\:${SPACE_USER} *, /bin/chown -R ${SPACE_USER}\:${SPACE_USER} *, /usr/bin/chmod -R *, /bin/chmod -R *
+${SPACE_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart lxd-manager-master, /bin/systemctl restart lxd-manager-master, /usr/bin/systemctl restart lxd-manager-agent, /bin/systemctl restart lxd-manager-agent, /usr/bin/systemctl daemon-reload, /bin/systemctl daemon-reload, /usr/local/bin/space-lxd update, /usr/bin/space-lxd update
 EOF
     chmod 440 /etc/sudoers.d/space-lxd 2>/dev/null || true
   fi

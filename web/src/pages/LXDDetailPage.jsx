@@ -17,26 +17,17 @@ export function LXDDetailPage() {
   const [loadingAction, setLoadingAction] = useState('');
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
 
-  const targetNode = nodes.find(n => n.id === nodeId) || nodes[0];
-  const lxds = targetNode?.lxds || targetNode?.instances || [];
-  const lxdItem = lxds.find(i => i.name === lxdName) || {
-    name: lxdName,
-    status: 'Running',
-    ipv4: '10.171.68.45',
-    ram_used_mb: 145,
-    ram_limit_mb: 2048,
-    cpu_cores: 2,
-    autostart: true,
-    node_name: targetNode?.name || nodeId
-  };
+  const targetNode = nodes.find(n => n.id === nodeId) || null;
+  const lxds = targetNode?.instances || [];
+  const lxdItem = lxds.find(i => i.name === lxdName) || null; // no fabricated instance
 
-  const isRunning = lxdItem.status.toLowerCase() === 'running';
-  const isFrozen = lxdItem.status.toLowerCase() === 'frozen';
+  const isRunning = lxdItem?.status?.toLowerCase() === 'running';
+  const isFrozen = lxdItem?.status?.toLowerCase() === 'frozen';
 
   const [configForm, setConfigForm] = useState({
-    ram_gb: lxdItem.ram_limit_mb ? Math.max(1, Math.round(lxdItem.ram_limit_mb / 1024)) : 2,
-    cpu_cores: lxdItem.cpu_cores || 2,
-    autostart: lxdItem.autostart !== false
+    ram_gb: lxdItem?.ram_limit_mb ? Math.max(1, Math.round(lxdItem.ram_limit_mb / 1024)) : 2,
+    cpu_cores: lxdItem?.cpu_cores || 2,
+    autostart: lxdItem ? lxdItem.autostart !== false : true
   });
 
   const [snapConfig, setSnapConfig] = useState({
@@ -44,10 +35,19 @@ export function LXDDetailPage() {
     schedule_cron: '0 0 * * *',
     retention_days: 7
   });
-  const [snapshots, setSnapshots] = useState([
-    { name: 'snap-backup-init', created_at: '2026-08-09 20:00' }
-  ]);
+  const [snapshots, setSnapshots] = useState([]);
   const [newSnapName, setNewSnapName] = useState('');
+
+  // sync config form once the real instance data arrives
+  useEffect(() => {
+    if (lxdItem) {
+      setConfigForm({
+        ram_gb: lxdItem.ram_limit_mb ? Math.max(1, Math.round(lxdItem.ram_limit_mb / 1024)) : 2,
+        cpu_cores: lxdItem.cpu_cores || 2,
+        autostart: lxdItem.autostart !== false
+      });
+    }
+  }, [lxdItem?.name, lxdItem?.ram_limit_mb, lxdItem?.cpu_cores, lxdItem?.autostart]);
 
   const fetchSnapshotsData = async () => {
     try {
@@ -66,7 +66,7 @@ export function LXDDetailPage() {
         if (Array.isArray(data.snapshots)) {
           setSnapshots(data.snapshots.map(s => ({
             name: s.name,
-            created_at: s.created_at ? new Date(s.created_at).toLocaleString() : 'Recent'
+            created_at: s.created_at ? new Date(s.created_at).toLocaleString() : ''
           })));
         }
       }
@@ -253,6 +253,15 @@ export function LXDDetailPage() {
     });
   };
 
+  if (!lxdItem) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted-foreground font-mono">{t('detail.notFound', { name: lxdName })}</p>
+        <Button variant="outline" size="sm" onClick={() => navigate(`/nodes/${nodeId}`)}>{t('detail.breadcrumbNodes')}</Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb Navigation Header */}
@@ -275,7 +284,7 @@ export function LXDDetailPage() {
               <span>{lxdName}</span>
             </h1>
             <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'} className="text-[10px]">
-              {lxdItem.status.toUpperCase()}
+              {(lxdItem.status || "").toUpperCase()}
             </Badge>
           </div>
         </div>
@@ -396,11 +405,11 @@ export function LXDDetailPage() {
             </Card>
             <Card className="p-4 space-y-1">
               <p className="text-xs font-medium text-muted-foreground uppercase">{t('detail.ramLimit')}</p>
-              <p className="text-xl font-bold font-mono text-purple-400">{lxdItem.ram_limit_mb || 2048} MB</p>
+              <p className="text-xl font-bold font-mono text-purple-400">{lxdItem.ram_limit_mb ? lxdItem.ram_limit_mb + ' MB' : '—'}</p>
             </Card>
             <Card className="p-4 space-y-1">
               <p className="text-xs font-medium text-muted-foreground uppercase">{t('detail.cpuAllocation')}</p>
-              <p className="text-xl font-bold font-mono text-amber-400">{lxdItem.cpu_cores || 2} Cores</p>
+              <p className="text-xl font-bold font-mono text-amber-400">{lxdItem.cpu_cores ? lxdItem.cpu_cores + ' Cores' : '—'}</p>
             </Card>
             <Card className="p-4 space-y-1">
               <p className="text-xs font-medium text-muted-foreground uppercase">{t('detail.autostart')}</p>
@@ -422,50 +431,50 @@ export function LXDDetailPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs font-mono">
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.baseImage')}</span>
-                <p className="text-foreground font-bold truncate" title={lxdItem.os_image || 'ubuntu:24.04'}>
-                  {lxdItem.os_image || 'ubuntu:24.04'}
+                <p className="text-foreground font-bold truncate" title={lxdItem.os_image || '—'}>
+                  {lxdItem.os_image || '—'}
                 </p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.architecture')}</span>
-                <p className="text-foreground font-bold">{lxdItem.os_architecture || 'x86_64'}</p>
+                <p className="text-foreground font-bold">{lxdItem.os_architecture || '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.diskQuota')}</span>
-                <p className="text-foreground font-bold">{lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : 'Dynamic / Pool'}</p>
+                <p className="text-foreground font-bold">{lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.storagePool')}</span>
-                <p className="text-foreground font-bold">{lxdItem.storage_pool || 'default'}</p>
+                <p className="text-foreground font-bold">{lxdItem.storage_pool || '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.networkBridge')}</span>
-                <p className="text-foreground font-bold">{lxdItem.network || 'lxdbr0'}</p>
+                <p className="text-foreground font-bold">{lxdItem.network || '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.preset')}</span>
-                <p className="text-primary font-bold capitalize">{lxdItem.template_preset || 'Standard Base'}</p>
+                <p className="text-primary font-bold capitalize">{lxdItem.template_preset || '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.timezone')}</span>
-                <p className="text-foreground font-bold">{lxdItem.timezone || 'UTC'}</p>
+                <p className="text-foreground font-bold">{lxdItem.timezone || '—'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.nesting')}</span>
-                <p className="text-emerald-400 font-bold">{lxdItem.nesting !== false ? 'Enabled' : 'Disabled'}</p>
+                <p className="text-emerald-400 font-bold">{lxdItem.nesting === true ? 'Enabled' : 'Disabled'}</p>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                 <span className="text-[11px] text-muted-foreground uppercase">{t('detail.createdAt')}</span>
                 <p className="text-foreground font-bold">
-                  {lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString() : 'Recent'}
+                  {lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString() : '—'}
                 </p>
               </div>
             </div>
@@ -473,7 +482,7 @@ export function LXDDetailPage() {
 
           <Card className="p-5 space-y-3">
             <h3 className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">{t('detail.telemetry')}</h3>
-            <SVGSparklineChart points={[12, 18, 25, 20, 32, 28, 35]} color="#a855f7" max={100} height={120} />
+            <SVGSparklineChart points={[]} color="#a855f7" max={100} height={120} />
           </Card>
         </div>
       )}

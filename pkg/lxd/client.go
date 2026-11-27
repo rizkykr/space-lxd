@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type LXD struct {
@@ -64,7 +67,6 @@ type HostStats struct {
 type Client struct {
 	SocketPath string
 	httpClient *http.Client
-	mockLXDs   []LXD
 	mu         sync.Mutex
 }
 
@@ -85,8 +87,58 @@ func NewClient(socketPath string) *Client {
 	return &Client{
 		SocketPath: socketPath,
 		httpClient: httpClient,
-		mockLXDs:   []LXD{},
 	}
+}
+
+// execTimeout bounds every external command (os/exec has no default timeout).
+const execTimeout = 60 * time.Second
+
+// runCmd runs name+args without a shell, with a timeout. Returns combined output.
+func runCmd(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return string(out), err
+}
+
+// runCmdOut runs name+args without a shell, with a timeout. Returns stdout.
+func runCmdRun(name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Run()
+}
+
+func runCmdOut(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).Output()
+	return string(out), err
+}
+
+// validName reports whether s is a safe LXD instance/snapshot name (no shell metachars, no leading dash).
+var nameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$`)
+
+func validName(s string) bool { return len(s) <= 63 && nameRe.MatchString(s) }
+
+// ValidInstanceName validates an LXD instance name before passing it to lxc.
+func ValidInstanceName(s string) bool { return validName(s) }
+
+// ParseSSHKey validates a single authorized-key line and returns it normalized
+// (no trailing comment/newline) for safe injection into cloud-init / authorized_keys.
+func ParseSSHKey(k string) (string, error) {
+	k = strings.TrimSpace(k)
+	if k == "" {
+		return "", fmt.Errorf("empty ssh key")
+	}
+	if strings.ContainsAny(k, "\r\n") {
+		return "", fmt.Errorf("ssh key must be a single line")
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(k))
+	if err != nil {
+		return "", fmt.Errorf("invalid ssh public key: %w", err)
+	}
+	out := string(ssh.MarshalAuthorizedKey(pub))
+	return strings.TrimSpace(out), nil
 }
 
 func FindLXCBin() string {
@@ -134,14 +186,14 @@ func (c *Client) GetHostStats() HostStats {
 	hostname, _ := os.Hostname()
 
 	cores := 1
-	if out, err := exec.Command("nproc").Output(); err == nil {
+	if out, err := runCmdOut("nproc"); err == nil {
 		if val, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && val > 0 {
 			cores = val
 		}
 	}
 
 	var totalMB, usedMB int64
-	if out, err := exec.Command("free", "-m").Output(); err == nil {
+	if out, err := runCmdOut("free", "-m"); err == nil {
 		lines := strings.Split(string(out), "\n")
 		for _, line := range lines {
 			if strings.HasPrefix(line, "Mem:") {
@@ -155,7 +207,7 @@ func (c *Client) GetHostStats() HostStats {
 	}
 
 	var storageTotalGB, storageUsedGB, storagePct float64
-	if out, err := exec.Command("df", "-BG", "/").Output(); err == nil {
+	if out, err := runCmdOut("df", "-BG", "/"); err == nil {
 		lines := strings.Split(string(out), "\n")
 		if len(lines) >= 2 {
 			fields := strings.Fields(lines[1])
@@ -172,12 +224,12 @@ func (c *Client) GetHostStats() HostStats {
 	}
 
 	uptimeStr := "0m"
-	if out, err := exec.Command("uptime", "-p").Output(); err == nil {
+	if out, err := runCmdOut("uptime", "-p"); err == nil {
 		uptimeStr = strings.TrimPrefix(strings.TrimSpace(string(out)), "up ")
 	}
 
 	loadAvg := "0.00"
-	if out, err := exec.Command("cat", "/proc/loadavg").Output(); err == nil {
+	if out, err := runCmdOut("cat", "/proc/loadavg"); err == nil {
 		fields := strings.Fields(string(out))
 		if len(fields) >= 3 {
 			loadAvg = fmt.Sprintf("%s %s %s", fields[0], fields[1], fields[2])
@@ -185,22 +237,22 @@ func (c *Client) GetHostStats() HostStats {
 	}
 
 	cpuPct := 0.0
-	if out, err := exec.Command("sh", "-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'").Output(); err == nil {
+	if out, err := runCmdOut("sh", "-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'"); err == nil {
 		cpuPct, _ = strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
 	}
 
 	osName := "Linux"
-	if out, err := exec.Command("sh", "-c", "grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"'").Output(); err == nil && len(out) > 0 {
+	if out, err := runCmdOut("sh", "-c", "grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"'"); err == nil && len(out) > 0 {
 		osName = strings.TrimSpace(string(out))
 	}
 
 	kernel := ""
-	if out, err := exec.Command("uname", "-r").Output(); err == nil {
+	if out, err := runCmdOut("uname", "-r"); err == nil {
 		kernel = strings.TrimSpace(string(out))
 	}
 
 	primaryIP := "127.0.0.1"
-	if out, err := exec.Command("hostname", "-I").Output(); err == nil {
+	if out, err := runCmdOut("hostname", "-I"); err == nil {
 		fields := strings.Fields(string(out))
 		if len(fields) > 0 {
 			primaryIP = fields[0]
@@ -263,32 +315,28 @@ func (c *Client) ListInstances() ([]LXD, error) {
 	defer c.mu.Unlock()
 
 	if !c.IsAvailable() {
-		insts, err := c.listInstancesFallback()
-		if len(insts) > 0 || err != nil {
-			return append(insts, c.mockLXDs...), err
-		}
-		return c.mockLXDs, nil
+		return c.listInstancesFallback()
 	}
 
 	resp, err := c.httpClient.Get("http://unix/1.0/instances?recursion=2")
 	if err != nil {
-		return c.mockLXDs, nil
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	var apiResp struct {
 		StatusCode int `json:"status_code"`
 		Metadata   []struct {
-			Name   string `json:"name"`
-			Type   string `json:"type"`
-			Status string `json:"status"`
+			Name   string            `json:"name"`
+			Type   string            `json:"type"`
+			Status string            `json:"status"`
 			Config map[string]string `json:"config"`
 			State  *struct {
-				CPU map[string]interface{} `json:"cpu"`
-				Memory map[string]interface{} `json:"memory"`
+				CPU     map[string]interface{} `json:"cpu"`
+				Memory  map[string]interface{} `json:"memory"`
 				Network map[string]struct {
 					Addresses []struct {
-						Family string `json:"family"`
+						Family  string `json:"family"`
 						Address string `json:"address"`
 					} `json:"addresses"`
 				} `json:"network"`
@@ -297,7 +345,7 @@ func (c *Client) ListInstances() ([]LXD, error) {
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
-		return c.mockLXDs, nil
+		return nil, err
 	}
 
 	var instances []LXD
@@ -328,10 +376,7 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		if cores == 0 {
 			cores = 1
 		}
-		memMB, _ := strconv.ParseInt(strings.TrimSuffix(item.Config["limits.memory"], "GB"), 10, 64)
-		if memMB > 0 {
-			memMB = memMB * 1024
-		}
+		memMB := parseMemMB(item.Config["limits.memory"])
 
 		osImage := item.Config["user.space_lxd.image"]
 		if osImage == "" {
@@ -389,14 +434,14 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		})
 	}
 
-	return append(instances, c.mockLXDs...), nil
+	return instances, nil
 }
 
 func (c *Client) listInstancesFallback() ([]LXD, error) {
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "list", "-c", "n,s,4,t", "--format", "csv").Output()
+	out, err := runCmdOut(lxcBin, "list", "-c", "n,s,4,t", "--format", "csv")
 	if err != nil {
-		return []LXD{}, nil
+		return []LXD{}, err
 	}
 
 	var instances []LXD
@@ -420,8 +465,8 @@ func (c *Client) listInstancesFallback() ([]LXD, error) {
 				Type:       instType,
 				Status:     status,
 				IPv4:       ip,
-				CPUCores:   2,
-				RAMLimitMB: 2048,
+				CPUCores:   0,
+				RAMLimitMB: 0,
 			})
 		}
 	}
@@ -429,117 +474,73 @@ func (c *Client) listInstancesFallback() ([]LXD, error) {
 }
 
 func (c *Client) StartInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs[i].Status = "Running"
-			c.mockLXDs[i].IPv4 = "10.150.0." + strconv.Itoa(10+i)
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "start", name).CombinedOutput()
+	out, err := runCmd(lxcBin, "start", name)
 	if err != nil {
-		return fmt.Errorf("failed to start LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to start LXD '%s': %s", name, out)
 	}
 	return nil
 }
 
 func (c *Client) StopInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs[i].Status = "Stopped"
-			c.mockLXDs[i].IPv4 = "-"
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "stop", name).CombinedOutput()
+	out, err := runCmd(lxcBin, "stop", name, "--timeout", "30")
 	if err != nil {
-		return fmt.Errorf("failed to stop LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to stop LXD '%s': %s", name, out)
 	}
 	return nil
 }
 
 func (c *Client) DeleteInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs = append(c.mockLXDs[:i], c.mockLXDs[i+1:]...)
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "delete", name, "--force").CombinedOutput()
+	out, err := runCmd(lxcBin, "delete", name, "--force")
 	if err != nil {
-		return fmt.Errorf("failed to delete LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to delete LXD '%s': %s", name, out)
 	}
 	return nil
 }
 
 func (c *Client) RestartInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs[i].Status = "Running"
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "restart", name).CombinedOutput()
+	out, err := runCmd(lxcBin, "restart", name)
 	if err != nil {
-		return fmt.Errorf("failed to restart LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to restart LXD '%s': %s", name, out)
 	}
 	return nil
 }
 
 func (c *Client) PauseInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs[i].Status = "Frozen"
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "pause", name).CombinedOutput()
+	out, err := runCmd(lxcBin, "pause", name)
 	if err != nil {
-		return fmt.Errorf("failed to pause LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to pause LXD '%s': %s", name, out)
 	}
 	return nil
 }
 
 func (c *Client) ResumeInstance(name string) error {
-	c.mu.Lock()
-	for i, item := range c.mockLXDs {
-		if item.Name == name {
-			c.mockLXDs[i].Status = "Running"
-			c.mu.Unlock()
-			return nil
-		}
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
 	}
-	c.mu.Unlock()
-
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "start", name).CombinedOutput()
+	out, err := runCmd(lxcBin, "start", name)
 	if err != nil {
-		return fmt.Errorf("failed to resume LXD '%s': %s", name, string(out))
+		return fmt.Errorf("failed to resume LXD '%s': %s", name, out)
 	}
 	return nil
 }
@@ -631,7 +632,7 @@ func (c *Client) EnsureImageDownloadedWithStream(image string, logFn func(string
 	}
 
 	// Check if already in local host image store
-	out, err := exec.Command(lxcBin, "image", "list", "--format", "json").CombinedOutput()
+	out, err := runCmd(lxcBin, "image", "list", "--format", "json")
 	if err == nil {
 		outStr := string(out)
 		for _, cand := range candidates {
@@ -656,8 +657,10 @@ func (c *Client) EnsureImageDownloadedWithStream(image string, logFn func(string
 		if logFn != nil {
 			logFn(fmt.Sprintf("⬇️ Executing: %s image copy %s local: --alias %s", lxcBin, cand, aliasName))
 		}
-		cmd := exec.Command(lxcBin, "image", "copy", cand, "local:", "--alias", aliasName)
+		ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
+		cmd := exec.CommandContext(ctx, lxcBin, "image", "copy", cand, "local:", "--alias", aliasName)
 		outCopy, errCopy := cmd.CombinedOutput()
+		cancel()
 		if errCopy == nil {
 			if logFn != nil {
 				logFn(fmt.Sprintf("✅ Sukses mengunduh dan meng-cache image '%s' ke local host.", cand))
@@ -697,6 +700,12 @@ func (c *Client) LaunchInstance(opts LaunchOptions) error {
 
 func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) error {
 	name, image, instType := opts.Name, opts.Image, opts.Type
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
+	}
+	if strings.TrimSpace(image) != "" && strings.HasPrefix(strings.TrimSpace(image), "-") {
+		return fmt.Errorf("invalid image %q", image)
+	}
 	ramGB, cpuCores, diskGB := opts.RAMGB, opts.CPUCores, opts.DiskGB
 	autostart := opts.Autostart
 	sshKey, templatePreset := opts.SSHKey, opts.TemplatePreset
@@ -717,6 +726,9 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 
 	// Detect Agent Host System Timezone for Global Inheritance
 	nodeTZ := GetSystemTimezone()
+	if _, err := time.LoadLocation(nodeTZ); err != nil {
+		nodeTZ = "UTC" // reject anything not a real zoneinfo name before shelling/YAML
+	}
 	if logFn != nil {
 		logFn(fmt.Sprintf("🌐 Deteksi timezone agent host: %s", nodeTZ))
 	}
@@ -725,12 +737,18 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	var userDataParts []string
 	userDataParts = append(userDataParts, "#cloud-config")
 	if nodeTZ != "" {
-		userDataParts = append(userDataParts, fmt.Sprintf("timezone: %s", nodeTZ))
+		userDataParts = append(userDataParts, "timezone: "+nodeTZ)
 	}
 
-	cleanSSHKey := strings.TrimSpace(sshKey)
-	if cleanSSHKey != "" {
-		userDataParts = append(userDataParts, "ssh_authorized_keys:", fmt.Sprintf("  - %s", cleanSSHKey))
+	cleanSSHKey := ""
+	if strings.TrimSpace(sshKey) != "" {
+		var kerr error
+		cleanSSHKey, kerr = ParseSSHKey(sshKey)
+		if kerr != nil {
+			return fmt.Errorf("invalid ssh_key: %w", kerr)
+		}
+		// key is normalized (single line, no comment); safe as a YAML plain scalar
+		userDataParts = append(userDataParts, "ssh_authorized_keys:", "  - "+cleanSSHKey)
 		if logFn != nil {
 			logFn(fmt.Sprintf("🔑 Injeksi SSH Authorized Public Key (%d bytes)", len(cleanSSHKey)))
 		}
@@ -739,13 +757,13 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	var postRunCmd string
 	switch templatePreset {
 	case "docker":
-		postRunCmd = "curl -fsSL https://get.docker.com | sh"
+		postRunCmd = "curl -fsSL https://get.docker.com | sh && apt-get update && apt-get install -y docker-compose-plugin"
 	case "nginx":
 		postRunCmd = "apt-get update && apt-get install -y nginx"
 	case "nodejs":
-		postRunCmd = "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs && npm install -g pm2"
+		postRunCmd = "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs git && npm install -g pm2"
 	case "python":
-		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv"
+		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv && python3 -m pip install --break-system-packages fastapi uvicorn"
 	}
 
 	if postRunCmd != "" {
@@ -759,7 +777,7 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		"launch", "TARGET_IMG_PLACEHOLDER", name,
 		"-c", fmt.Sprintf("limits.memory=%dGB", ramGB),
 		"-c", fmt.Sprintf("limits.cpu=%d", cpuCores),
-		"-c", fmt.Sprintf("environment.TZ=%s", nodeTZ),
+		"-c", "environment.TZ=" + nodeTZ,
 	}
 
 	if instType == "virtual-machine" {
@@ -837,8 +855,8 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 			logFn(fmt.Sprintf("🚀 Executing: %s", cmdStr))
 		}
 
-		out, err := exec.Command(lxcBin, args...).CombinedOutput()
-		lastOut = strings.TrimSpace(string(out))
+		out, err := runCmd(lxcBin, args...)
+		lastOut = strings.TrimSpace(out)
 		if err == nil {
 			if logFn != nil {
 				logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
@@ -860,27 +878,7 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if strings.Contains(lastOut, "Permission denied") || strings.Contains(lastOut, "socket") {
 		return fmt.Errorf("Akses LXD socket ditolak / daemon mati. Jalankan: sudo snap restart lxd")
 	}
-
-	// Fallback for mock environments
-	if strings.Contains(lastOut, "No such file") || !c.IsAvailable() {
-		if logFn != nil {
-			logFn(fmt.Sprintf("⚡ [Simulation Mode] Generating mock LXD instance '%s'...", name))
-		}
-		c.mu.Lock()
-		c.mockLXDs = append(c.mockLXDs, LXD{
-			Name:       name,
-			Type:       instType,
-			Status:     "Running",
-			IPv4:       fmt.Sprintf("10.150.0.%d", len(c.mockLXDs)+12),
-			RAMUsedMB:  45,
-			RAMLimitMB: int64(ramGB * 1024),
-			CPUCores:   cpuCores,
-			Autostart:  autostart,
-		})
-		c.mu.Unlock()
-		return nil
-	}
-
+	// Honest failure: never fabricate a "simulation mode" success.
 	return fmt.Errorf("Gagal launch LXD '%s': %s", name, lastOut)
 }
 
@@ -889,34 +887,51 @@ func (c *Client) postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ strin
 	go func() {
 		time.Sleep(2 * time.Second)
 		if nodeTZ != "" {
-			tzCmd := fmt.Sprintf("ln -sf /usr/share/zoneinfo/%s /etc/localtime && echo '%s' > /etc/timezone", nodeTZ, nodeTZ)
-			_ = exec.Command(lxcBin, "exec", name, "--", "sh", "-c", tzCmd).Run()
+			if _, err := time.LoadLocation(nodeTZ); err == nil && safeZoneName(nodeTZ) {
+				// nodeTZ is validated; sh -c string contains no user data
+				tzCmd := fmt.Sprintf("ln -sf /usr/share/zoneinfo/%s /etc/localtime && echo '%s' > /etc/timezone", nodeTZ, nodeTZ)
+				_ = runCmdRun(lxcBin, "exec", name, "--", "sh", "-c", tzCmd)
+			}
 		}
 
 		if cleanSSHKey != "" {
-			execCmd := fmt.Sprintf("mkdir -p /root/.ssh && echo '%s' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys", cleanSSHKey)
-			_ = exec.Command(lxcBin, "exec", name, "--", "sh", "-c", execCmd).Run()
+			// key passed via stdin; sh -c string has no user data; no shell quoting issues
+			ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, lxcBin, "exec", name, "--", "sh", "-c", "mkdir -p /root/.ssh && cat >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys")
+			cmd.Stdin = strings.NewReader(cleanSSHKey + "\n")
+			_ = cmd.Run()
 		}
 	}()
 
 	var postRunCmd string
 	switch templatePreset {
 	case "docker":
-		postRunCmd = "curl -fsSL https://get.docker.com | sh"
+		postRunCmd = "curl -fsSL https://get.docker.com | sh && apt-get update && apt-get install -y docker-compose-plugin"
 	case "nginx":
 		postRunCmd = "apt-get update && apt-get install -y nginx"
 	case "nodejs":
-		postRunCmd = "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs && npm install -g pm2"
+		postRunCmd = "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs git && npm install -g pm2"
 	case "python":
-		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv"
+		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv && python3 -m pip install --break-system-packages fastapi uvicorn"
 	}
 
 	if postRunCmd != "" {
 		go func() {
 			time.Sleep(5 * time.Second)
-			_ = exec.Command(lxcBin, "exec", name, "--", "sh", "-c", postRunCmd).Run()
+			_ = runCmdRun(lxcBin, "exec", name, "--", "sh", "-c", postRunCmd)
 		}()
 	}
+}
+
+func safeZoneName(tz string) bool {
+	if tz == "" || strings.ContainsAny(tz, "\r\n'\"\\ $;&|()<>") {
+		return false
+	}
+	if tz == "." || tz == ".." || strings.Contains(tz, "..") {
+		return false
+	}
+	return true
 }
 
 type Snapshot struct {
@@ -938,8 +953,11 @@ type LXDNetwork struct {
 }
 
 func (c *Client) CreateSnapshot(instanceName, snapName string) error {
+	if !validName(instanceName) || !validName(snapName) {
+		return fmt.Errorf("invalid instance or snapshot name")
+	}
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "snapshot", instanceName, snapName).CombinedOutput()
+	out, err := runCmd(lxcBin, "snapshot", instanceName, snapName)
 	if err != nil {
 		return fmt.Errorf("failed to create snapshot: %s", string(out))
 	}
@@ -947,16 +965,35 @@ func (c *Client) CreateSnapshot(instanceName, snapName string) error {
 }
 
 func (c *Client) ListSnapshots(instanceName string) ([]Snapshot, error) {
-	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "info", instanceName).Output()
-	if err != nil {
-		return []Snapshot{}, nil
+	if !validName(instanceName) {
+		return []Snapshot{}, fmt.Errorf("invalid instance name %q", instanceName)
 	}
-
+	lxcBin := FindLXCBin()
+	out, err := runCmdOut(lxcBin, "query", "/1.0/instances/"+instanceName+"/snapshots?recursion=1")
+	if err == nil {
+		var snaps []struct {
+			Name    string    `json:"name"`
+			Created time.Time `json:"created_at"`
+		}
+		if json.Unmarshal([]byte(out), &snaps) == nil {
+			res := []Snapshot{}
+			for _, sp := range snaps {
+				nm := sp.Name
+				if idx := strings.LastIndex(nm, "/"); idx != -1 {
+					nm = nm[idx+1:]
+				}
+				res = append(res, Snapshot{Name: nm, CreatedAt: sp.Created})
+			}
+			return res, nil
+		}
+	}
+	out, err = runCmdOut(lxcBin, "info", instanceName)
+	if err != nil {
+		return []Snapshot{}, err
+	}
 	var snapshots []Snapshot
 	inSnapSection := false
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines {
+	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "Snapshots:") {
 			inSnapSection = true
 			continue
@@ -968,10 +1005,7 @@ func (c *Client) ListSnapshots(instanceName string) ([]Snapshot, error) {
 			}
 			parts := strings.Fields(trimmed)
 			if len(parts) >= 1 {
-				snapshots = append(snapshots, Snapshot{
-					Name: parts[0],
-					CreatedAt: time.Now(),
-				})
+				snapshots = append(snapshots, Snapshot{Name: parts[0]})
 			}
 		}
 	}
@@ -986,23 +1020,55 @@ type SnapshotConfig struct {
 }
 
 func (c *Client) UpdateSnapshotSchedule(instanceName string, enabled bool, scheduleCron string, retentionDays int) error {
+	if !validName(instanceName) {
+		return fmt.Errorf("invalid instance name %q", instanceName)
+	}
 	lxcBin := FindLXCBin()
 	if !enabled || strings.TrimSpace(scheduleCron) == "" {
-		_ = exec.Command(lxcBin, "config", "unset", instanceName, "snapshots.schedule").Run()
-		_ = exec.Command(lxcBin, "config", "unset", instanceName, "snapshots.expiry").Run()
+		if err := runCmdRun(lxcBin, "config", "unset", instanceName, "snapshots.schedule"); err != nil {
+			return fmt.Errorf("unset snapshots.schedule: %w", err)
+		}
+		if err := runCmdRun(lxcBin, "config", "unset", instanceName, "snapshots.expiry"); err != nil {
+			return fmt.Errorf("unset snapshots.expiry: %w", err)
+		}
 		return nil
 	}
 
 	cronStr := strings.TrimSpace(scheduleCron)
+	if !validCron(cronStr) {
+		return fmt.Errorf("invalid snapshots.schedule %q", cronStr)
+	}
 	expiryStr := fmt.Sprintf("%dd", retentionDays)
 	if retentionDays <= 0 {
 		expiryStr = "7d"
 	}
 
-	_ = exec.Command(lxcBin, "config", "set", instanceName, "snapshots.schedule", cronStr).Run()
-	_ = exec.Command(lxcBin, "config", "set", instanceName, "snapshots.expiry", expiryStr).Run()
-	_ = exec.Command(lxcBin, "config", "set", instanceName, "snapshots.schedule.stopped", "true").Run()
+	if err := runCmdRun(lxcBin, "config", "set", instanceName, "snapshots.schedule", cronStr); err != nil {
+		return fmt.Errorf("set snapshots.schedule: %w", err)
+	}
+	if err := runCmdRun(lxcBin, "config", "set", instanceName, "snapshots.expiry", expiryStr); err != nil {
+		return fmt.Errorf("set snapshots.expiry: %w", err)
+	}
+	if err := runCmdRun(lxcBin, "config", "set", instanceName, "snapshots.schedule.stopped", "true"); err != nil {
+		return fmt.Errorf("set snapshots.schedule.stopped: %w", err)
+	}
 	return nil
+}
+
+// validCron loosely checks a 5-field shortened cron expression.
+func validCron(s string) bool {
+	fields := strings.Fields(s)
+	if len(fields) != 5 {
+		return false
+	}
+	for _, f := range fields {
+		for _, r := range f {
+			if !(r == '*' || r == ',' || r == '-' || r == '/' || (r >= '0' && r <= '9')) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (c *Client) GetInstanceSnapshotsAndSchedule(instanceName string) (SnapshotConfig, error) {
@@ -1014,7 +1080,7 @@ func (c *Client) GetInstanceSnapshotsAndSchedule(instanceName string) (SnapshotC
 		Snapshots:     []Snapshot{},
 	}
 
-	outConfig, err := exec.Command(lxcBin, "config", "get", instanceName, "snapshots.schedule").Output()
+	outConfig, err := runCmdOut(lxcBin, "config", "get", instanceName, "snapshots.schedule")
 	if err == nil {
 		sched := strings.TrimSpace(string(outConfig))
 		if sched != "" {
@@ -1023,7 +1089,7 @@ func (c *Client) GetInstanceSnapshotsAndSchedule(instanceName string) (SnapshotC
 		}
 	}
 
-	outExpiry, err := exec.Command(lxcBin, "config", "get", instanceName, "snapshots.expiry").Output()
+	outExpiry, err := runCmdOut(lxcBin, "config", "get", instanceName, "snapshots.expiry")
 	if err == nil {
 		exp := strings.TrimSpace(string(outExpiry))
 		if strings.HasSuffix(exp, "d") {
@@ -1034,15 +1100,18 @@ func (c *Client) GetInstanceSnapshotsAndSchedule(instanceName string) (SnapshotC
 		}
 	}
 
-	snaps, _ := c.ListSnapshots(instanceName)
+	snaps, _ := c.ListSnapshots(instanceName) // best-effort; config still returned
 	cfg.Snapshots = snaps
 
 	return cfg, nil
 }
 
 func (c *Client) DeleteSnapshot(instanceName, snapName string) error {
+	if !validName(instanceName) || !validName(snapName) {
+		return fmt.Errorf("invalid instance or snapshot name")
+	}
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "delete", fmt.Sprintf("%s/%s", instanceName, snapName)).CombinedOutput()
+	out, err := runCmd(lxcBin, "delete", instanceName+"/"+snapName)
 	if err != nil {
 		return fmt.Errorf("failed to delete snapshot: %s", string(out))
 	}
@@ -1050,8 +1119,11 @@ func (c *Client) DeleteSnapshot(instanceName, snapName string) error {
 }
 
 func (c *Client) RestoreSnapshot(instanceName, snapName string) error {
+	if !validName(instanceName) || !validName(snapName) {
+		return fmt.Errorf("invalid instance or snapshot name")
+	}
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "restore", instanceName, snapName).CombinedOutput()
+	out, err := runCmd(lxcBin, "restore", instanceName, snapName)
 	if err != nil {
 		return fmt.Errorf("failed to restore snapshot: %s", string(out))
 	}
@@ -1059,36 +1131,46 @@ func (c *Client) RestoreSnapshot(instanceName, snapName string) error {
 }
 
 func (c *Client) UpdateInstanceConfig(name string, ramGB, cpuCores int, autostart bool) error {
+	if !validName(name) {
+		return fmt.Errorf("invalid instance name %q", name)
+	}
+	if ramGB < 1 || cpuCores < 1 {
+		return fmt.Errorf("ramGB and cpuCores must be >= 1")
+	}
 	lxcBin := FindLXCBin()
-	_ = exec.Command(lxcBin, "config", "set", name, "limits.memory", fmt.Sprintf("%dGB", ramGB)).Run()
-	_ = exec.Command(lxcBin, "config", "set", name, "limits.cpu", fmt.Sprintf("%d", cpuCores)).Run()
+	if err := runCmdRun(lxcBin, "config", "set", name, "limits.memory", fmt.Sprintf("%dGB", ramGB)); err != nil {
+		return fmt.Errorf("set limits.memory: %w", err)
+	}
+	if err := runCmdRun(lxcBin, "config", "set", name, "limits.cpu", fmt.Sprintf("%d", cpuCores)); err != nil {
+		return fmt.Errorf("set limits.cpu: %w", err)
+	}
 	autostartStr := "false"
 	if autostart {
 		autostartStr = "true"
 	}
-	_ = exec.Command(lxcBin, "config", "set", name, "boot.autostart", autostartStr).Run()
+	if err := runCmdRun(lxcBin, "config", "set", name, "boot.autostart", autostartStr); err != nil {
+		return fmt.Errorf("set boot.autostart: %w", err)
+	}
 	return nil
 }
 
 func (c *Client) ListStoragePools() ([]StoragePool, error) {
 	pools := []StoragePool{}
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "storage", "list", "--format", "csv").Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		for _, line := range lines {
-			parts := strings.Split(line, ",")
-			if len(parts) >= 2 && strings.TrimSpace(parts[0]) != "" {
-				pools = append(pools, StoragePool{
-					Name:   strings.TrimSpace(parts[0]),
-					Driver: strings.TrimSpace(parts[1]),
-					Used:   "Active",
-				})
-			}
-		}
+	out, err := runCmdOut(lxcBin, "storage", "list", "--format", "csv")
+	if err != nil {
+		return pools, err
 	}
-	if len(pools) == 0 {
-		pools = append(pools, StoragePool{Name: "default", Driver: "dir", Used: "Active"})
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for _, line := range lines {
+		parts := strings.Split(line, ",")
+		if len(parts) >= 2 && strings.TrimSpace(parts[0]) != "" {
+			pools = append(pools, StoragePool{
+				Name:   strings.TrimSpace(parts[0]),
+				Driver: strings.TrimSpace(parts[1]),
+				Used:   "Active",
+			})
+		}
 	}
 	return pools, nil
 }
@@ -1096,29 +1178,66 @@ func (c *Client) ListStoragePools() ([]StoragePool, error) {
 func (c *Client) ListNetworks() ([]LXDNetwork, error) {
 	nets := []LXDNetwork{}
 	lxcBin := FindLXCBin()
-	out, err := exec.Command(lxcBin, "network", "list", "--format", "csv").Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		for _, line := range lines {
-			parts := strings.Split(line, ",")
-			if len(parts) >= 2 && strings.TrimSpace(parts[0]) != "" {
-				name := strings.TrimSpace(parts[0])
-				netType := strings.TrimSpace(parts[1])
-				ipv4 := "-"
-				if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" {
-					ipv4 = strings.TrimSpace(parts[3])
-				}
-				nets = append(nets, LXDNetwork{
-					Name:    name,
-					Type:    netType,
-					IPv4:    ipv4,
-					Managed: true,
-				})
+	out, err := runCmdOut(lxcBin, "network", "list", "--format", "csv")
+	if err != nil {
+		return nets, err
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	for _, line := range lines {
+		parts := strings.Split(line, ",")
+		if len(parts) >= 2 && strings.TrimSpace(parts[0]) != "" {
+			name := strings.TrimSpace(parts[0])
+			netType := strings.TrimSpace(parts[1])
+			ipv4 := "-"
+			if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" {
+				ipv4 = strings.TrimSpace(parts[3])
 			}
+			nets = append(nets, LXDNetwork{
+				Name:    name,
+				Type:    netType,
+				IPv4:    ipv4,
+				Managed: true,
+			})
 		}
 	}
-	if len(nets) == 0 {
-		nets = append(nets, LXDNetwork{Name: "lxdbr0", Type: "bridge", IPv4: "10.150.0.1/24", Managed: true})
-	}
 	return nets, nil
+}
+
+// parseMemMB converts an LXD limits.memory value (KiB/MiB/GiB/TiB, plain bytes,
+// or "NGB"/"NGiB") to megabytes. Unparseable/percentage/empty -> 0.
+func parseMemMB(v string) int64 {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.HasSuffix(v, "%") {
+		return 0
+	}
+	type unit struct {
+		suffix string
+		factor float64
+	}
+	units := []unit{
+		{"KiB", 1.0 / 1024}, {"KB", 1.0 / 1024},
+		{"MiB", 1}, {"MB", 1},
+		{"GiB", 1024}, {"GB", 1024}, {"G", 1024},
+		{"TiB", 1024 * 1024}, {"TB", 1024 * 1024},
+		{"B", 1.0 / (1024 * 1024)},
+	}
+	for _, u := range units {
+		if strings.HasSuffix(v, u.suffix) {
+			n, err := strconv.ParseFloat(strings.TrimSuffix(v, u.suffix), 64)
+			if err != nil {
+				return 0
+			}
+			return int64(n * u.factor)
+		}
+	}
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if n >= 1024*1024 {
+			return n / (1024 * 1024)
+		}
+		return n
+	}
+	if n, err := strconv.ParseFloat(v, 64); err == nil {
+		return int64(n * 1024)
+	}
+	return 0
 }

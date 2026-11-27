@@ -27,8 +27,10 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   const rawCmd = joinTokenData?.join_command || '';
   
   // Format join command with --name flag if user provides custom name
-  const formattedCmd = nodeNameInput.trim()
-    ? `${rawCmd} --name "${nodeNameInput.trim()}"`
+  // sanitize to avoid breaking/injecting the shell snippet
+  const safeName = nodeNameInput.trim().replace(/["'`\\$;|&<>\n\r]/g, '').replace(/\s+/g, ' ').trim();
+  const formattedCmd = safeName
+    ? `${rawCmd} --name "${safeName}"`
     : rawCmd;
 
   const copyCmd = () => {

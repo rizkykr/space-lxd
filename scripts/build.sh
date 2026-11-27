@@ -46,7 +46,7 @@ if [ -f "web/package.json" ]; then
   if command -v npm >/dev/null 2>&1; then
     (
       cd web
-      npm install --legacy-peer-deps
+      npm ci --no-audit --no-fund
       npm run build
     )
     echo "✅ React UI build completed!"
@@ -64,7 +64,7 @@ mkdir -p bin
 
 if [ -n "$USE_CONTAINER_GO" ]; then
   echo "ℹ️ Mengompilasi biner Go menggunakan ${USE_CONTAINER_GO} container..."
-  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.23-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
+  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.25-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
 else
   echo "1/2 Building Master Control Plane binary (bin/lxd-manager-master)..."
   GOTOOLCHAIN=auto $GO_CMD build -o bin/lxd-manager-master ./cmd/master

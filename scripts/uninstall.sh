@@ -4,6 +4,8 @@
 # Opsi: Uninstall lokal saja, atau uninstall ke seluruh node cluster
 # ==============================================================================
 
+set -euo pipefail
+
 COLOR_RESET="\033[0m"
 COLOR_RED="\033[1;31m"
 COLOR_YELLOW="\033[1;33m"
@@ -33,9 +35,14 @@ danger()  { echo -e "${COLOR_RED}[!!!]${COLOR_RESET} $1"; }
 # ── Ambil daftar node dari API (jika master masih running) ─────────────────────
 get_all_nodes() {
   # Parse custom_ip_domain first, otherwise fallback to ip from API JSON
-  curl -s --max-time 5 "${MASTER_URL}/api/nodes" 2>/dev/null | grep -o '{[^{}]*}' | while read -r line; do
-    custom_dom=$(echo "$line" | grep -o '"custom_ip_domain":"[^"]*' | cut -d'"' -f4)
-    raw_ip=$(echo "$line" | grep -o '"ip":"[^"]*' | cut -d'"' -f4)
+  local tok="${SPACE_LXD_TOKEN:-}"
+  if [ -n "$tok" ]; then
+    curl -s --max-time 5 -H "Authorization: Bearer $tok" "${MASTER_URL}/api/nodes" 2>/dev/null
+  else
+    curl -s --max-time 5 "${MASTER_URL}/api/nodes" 2>/dev/null
+  fi | { grep -o '{[^{}]*}' || true; } | while read -r line; do
+    custom_dom=$(echo "$line" | grep -o '"custom_ip_domain":"[^"]*' | cut -d'"' -f4 || true)
+    raw_ip=$(echo "$line" | grep -o '"ip":"[^"]*' | cut -d'"' -f4 || true)
     if [ -n "$custom_dom" ]; then
       echo "$custom_dom"
     elif [ -n "$raw_ip" ]; then
@@ -51,7 +58,7 @@ remote_uninstall_node() {
 
   info "Menghapus agent di node ${NODE_IP}..."
 
-  SSH_OPTS="-o StrictHostKeyChecking=no -o ConnectTimeout=8 -o BatchMode=yes"
+  SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${HOME}/.ssh/known_hosts -o ConnectTimeout=8 -o BatchMode=yes"
 
   POSSIBLE_KEYS=(
     "$REQ_KEY"
@@ -131,7 +138,7 @@ remote_purge_lxds() {
   local NODE_IP="$1"
   local REQ_KEY="$2"
 
-  SSH_OPTS="-o StrictHostKeyChecking=no -o ConnectTimeout=8 -o BatchMode=yes"
+  SSH_OPTS="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${HOME}/.ssh/known_hosts -o ConnectTimeout=8 -o BatchMode=yes"
   POSSIBLE_KEYS=(
     "$REQ_KEY"
     "/home/space-lxd/.ssh/id_ed25519"
@@ -150,7 +157,7 @@ remote_purge_lxds() {
       if ssh $SSH_OPTS -i "${SSH_KEY}" "${SSH_USER}@${NODE_IP}" "echo connected" &>/dev/null 2>&1; then
         ssh $SSH_OPTS -i "${SSH_KEY}" "${SSH_USER}@${NODE_IP}" bash <<'REMOTE_SCRIPT'
 if command -v lxc &>/dev/null; then
-  for c in $(lxc list -c n --format csv 2>/dev/null); do
+  for c in $(lxc list -c n --format csv 2>/dev/null || true); do
     [ -n "$c" ] && lxc delete "$c" --force 2>/dev/null && echo "  → Deleted LXD: $c" || true
   done
 fi
@@ -165,7 +172,7 @@ REMOTE_SCRIPT
     if ssh $SSH_OPTS "${SSH_USER}@${NODE_IP}" "echo connected" &>/dev/null 2>&1; then
       ssh $SSH_OPTS "${SSH_USER}@${NODE_IP}" bash <<'REMOTE_SCRIPT'
 if command -v lxc &>/dev/null; then
-  for c in $(lxc list -c n --format csv 2>/dev/null); do
+  for c in $(lxc list -c n --format csv 2>/dev/null || true); do
     [ -n "$c" ] && lxc delete "$c" --force 2>/dev/null && echo "  → Deleted LXD: $c" || true
   done
 fi
@@ -216,7 +223,7 @@ local_uninstall() {
   if [[ "$PURGE_LXDS" == "y" || "$PURGE_LXDS" == "Y" ]]; then
     info "[5/5] Menghapus seluruh LXD Containers pada host ini..."
     if command -v lxc >/dev/null 2>&1; then
-      for c in $(lxc list -c n --format csv 2>/dev/null); do
+      for c in $(lxc list -c n --format csv 2>/dev/null || true); do
         [ -n "$c" ] && lxc delete "$c" --force 2>/dev/null && echo "  → Deleted: $c" || true
       done
     fi
@@ -249,8 +256,9 @@ main() {
   echo ""
   echo -e "  ${COLOR_BOLD}[0]${COLOR_RESET} 🚪  Batal"
   echo ""
-  read -rp "Pilihan [0-2]: " MODE
+  read -rp "Pilihan [0-2]: " MODE || true
 
+  MODE="${MODE:-}"
   case "$MODE" in
     0)
       echo "Dibatalkan."
@@ -267,8 +275,10 @@ main() {
       echo "  • Service user 'space-lxd' & home directory"
       echo "  • CLI /usr/local/bin/space-lxd"
       echo ""
-      read -rp "Hapus juga semua LXD Container di host ini? (y/N): " PURGE_LXDS
-      read -rp "Ketik 'UNINSTALL' untuk melanjutkan: " CONFIRM
+      read -rp "Hapus juga semua LXD Container di host ini? (y/N): " PURGE_LXDS || true
+    PURGE_LXDS="${PURGE_LXDS:-N}"
+      read -rp "Ketik 'UNINSTALL' untuk melanjutkan: " CONFIRM || true
+    CONFIRM="${CONFIRM:-}"
 
       if [ "$CONFIRM" != "UNINSTALL" ]; then
         echo "Dibatalkan."
@@ -293,7 +303,8 @@ main() {
         warn "Tidak bisa mengambil daftar node (Master mungkin sudah mati)."
         echo ""
         echo "Masukkan IP node worker secara manual (pisahkan spasi, kosongkan jika tidak ada):"
-        read -rp "Worker IPs: " MANUAL_IPS
+        read -rp "Worker IPs: " MANUAL_IPS || true
+      MANUAL_IPS="${MANUAL_IPS:-}"
         ALL_NODE_IPS="$MANUAL_IPS"
       fi
 
@@ -321,10 +332,12 @@ main() {
         fi
       done
 
-      read -rp "Hapus juga semua LXD Container di semua node? (y/N): " PURGE_LXDS
+      read -rp "Hapus juga semua LXD Container di semua node? (y/N): " PURGE_LXDS || true
+      PURGE_LXDS="${PURGE_LXDS:-N}"
       echo ""
       echo -e "${COLOR_RED}⚠️ PERINGATAN: Ini akan menghapus agent dari SEMUA ${NODE_COUNT} node!${COLOR_RESET}"
-      read -rp "Ketik 'UNINSTALL-ALL' untuk melanjutkan: " CONFIRM
+      read -rp "Ketik 'UNINSTALL-ALL' untuk melanjutkan: " CONFIRM || true
+      CONFIRM="${CONFIRM:-}"
 
       if [ "$CONFIRM" != "UNINSTALL-ALL" ]; then
         echo "Dibatalkan."

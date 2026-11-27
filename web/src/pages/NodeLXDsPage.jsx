@@ -24,8 +24,8 @@ export function NodeLXDsPage() {
   const [nodeNewName, setNodeNewName] = useState('');
   const [renamingLoading, setRenamingLoading] = useState(false);
 
-  const targetNode = nodes.find(n => n.id === nodeId) || nodes[0];
-  const nodeLXDs = targetNode?.lxds || targetNode?.instances || [];
+  const targetNode = nodes.find(n => n.id === nodeId) || null; // no fallback to wrong node
+  const nodeLXDs = targetNode?.instances || [];
 
   const handleRenameNode = async () => {
     const trimmed = nodeNewName.trim();
@@ -95,7 +95,7 @@ export function NodeLXDsPage() {
       const res = await fetch(`/api/nodes/${nodeId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'delete_node' })
+        body: JSON.stringify({ action: 'delete_node', confirm: nodeId })
       });
       if (res.ok) {
         addToast('success', t('node.deleteNodeSuccess', { name: targetNode?.name || nodeId }));
@@ -280,7 +280,7 @@ export function NodeLXDsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono text-xs">
         <Card className="p-4 space-y-1">
           <p className="text-[11px] text-muted-foreground uppercase">{t('node.internalIp')}</p>
-          <p className="text-base font-bold text-foreground">{targetNode?.ip || '127.0.0.1'}</p>
+          <p className="text-base font-bold text-foreground">{targetNode?.ip || '—'}</p>
           <p className="text-[10px] text-muted-foreground">{t('node.wireguardSubnet')}</p>
         </Card>
         <Card className="p-4 space-y-1">

@@ -18,7 +18,7 @@
   - OS image picker (Ubuntu 24.04/22.04, Debian 12, Alpine, AlmaLinux 9 & custom remote aliases) plus **Container vs Virtual Machine** type.
   - Hardware specs (RAM, CPU cores, storage quota) with presets & custom inputs, plus **storage pool** and **network bridge** selection.
   - Auto-injection of SSH public keys into `/root/.ssh/authorized_keys`.
-  - Cloud-Init app templates (Docker & Compose, Nginx SSL, Node.js PM2, Python FastAPI).
+  - Cloud-Init app templates (Docker, Nginx, Node.js + PM2, Python).
   - **Advanced options**: security nesting, privileged mode, memory swap toggle, and CPU allowance.
 - 📡 **100% Realtime Data Pipeline**: live per-line streaming of host commands (`lxc image copy`, `lxc launch`, `lxc exec`) to the web terminal via `ReadableStream`, plus realtime cluster state pushed over WebSocket.
 - 💻 **Embedded Web Terminal (xterm.js)**: interactive shell access from the browser — no external SSH client required.

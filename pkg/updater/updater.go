@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,8 +29,9 @@ type GitHubCommitResponse struct {
 
 // GetCurrentCommit returns short local git commit SHA or "v1.0.0"
 func GetCurrentCommit(repoPath string) string {
-	cmd := exec.Command("git", "-c", "safe.directory=*", "rev-parse", "--short", "HEAD")
-	cmd.Dir = repoPath
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-c", "safe.directory="+repoPath, "-C", repoPath, "rev-parse", "--short", "HEAD")
 	out, err := cmd.Output()
 	if err != nil {
 		return "v1.0.0"
@@ -117,34 +119,38 @@ func ApplyUpdate(repoPath string, logFn func(string)) error {
 
 	logFn(fmt.Sprintf("📦 Mengunduh update terbaru dari GitHub di %s...", repoPath))
 
-	// Fix directory permissions if needed
-	_ = exec.Command("sudo", "chown", "-R", "space-lxd:space-lxd", repoPath).Run()
-	_ = exec.Command("sudo", "chmod", "-R", "u+rwX,g+rwX", repoPath).Run()
+	ctxGit, cancelGit := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelGit()
 
-	fetchCmd := exec.Command("git", "-c", "safe.directory=*", "fetch", "origin", "main")
-	fetchCmd.Dir = repoPath
-	fetchCmd.Env = env
-	if _, err := fetchCmd.CombinedOutput(); err != nil {
-		sudoFetch := exec.Command("sudo", "git", "-c", "safe.directory=*", "-C", repoPath, "fetch", "origin", "main")
-		sudoFetch.Env = env
-		_ = sudoFetch.Run()
+	// Refuse to clobber local work.
+	if out, _ := exec.CommandContext(ctxGit, "git", "-c", "safe.directory="+repoPath, "-C", repoPath, "status", "--porcelain").CombinedOutput(); strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("working tree has uncommitted changes; refusing to reset --hard. Commit/stash first.")
+	}
+	if out, _ := exec.CommandContext(ctxGit, "git", "-c", "safe.directory="+repoPath, "-C", repoPath, "rev-list", "origin/main..HEAD").CombinedOutput(); strings.TrimSpace(string(out)) != "" {
+		return fmt.Errorf("local commits not on origin/main; refusing to reset --hard. Push or backup first.")
 	}
 
-	resetCmd := exec.Command("git", "-c", "safe.directory=*", "reset", "--hard", "origin/main")
-	resetCmd.Dir = repoPath
+	ctxGit2, cancel2 := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel2()
+	ctx := ctxGit2
+
+	fetchCmd := exec.CommandContext(ctx, "git", "-c", "safe.directory="+repoPath, "-C", repoPath, "fetch", "origin", "main")
+	fetchCmd.Env = env
+	if out, err := fetchCmd.CombinedOutput(); err != nil {
+		logFn(fmt.Sprintf("❌ git fetch failed: %s", strings.TrimSpace(string(out))))
+		return fmt.Errorf("git fetch failed: %w", err)
+	}
+
+	resetCmd := exec.CommandContext(ctx, "git", "-c", "safe.directory="+repoPath, "-C", repoPath, "reset", "--hard", "origin/main")
 	resetCmd.Env = env
-	if _, err := resetCmd.CombinedOutput(); err != nil {
-		sudoReset := exec.Command("sudo", "git", "-c", "safe.directory=*", "-C", repoPath, "reset", "--hard", "origin/main")
-		sudoReset.Env = env
-		if out, err := sudoReset.CombinedOutput(); err != nil {
-			logFn(fmt.Sprintf("❌ Error git reset: %s", string(out)))
-			return fmt.Errorf("git reset failed: %v", err)
-		}
+	if out, err := resetCmd.CombinedOutput(); err != nil {
+		logFn(fmt.Sprintf("❌ Error git reset: %s", strings.TrimSpace(string(out))))
+		return fmt.Errorf("git reset failed: %w", err)
 	}
 	logFn("✅ Source code berhasil diperbarui ke commit terbaru!")
 
 	logFn("🔨 Mengompilasi React UI & Biner Go...")
-	buildCmd := exec.Command("/bin/bash", "./scripts/build.sh")
+	buildCmd := exec.CommandContext(ctxGit2, "/bin/bash", "./scripts/build.sh")
 	buildCmd.Dir = repoPath
 	buildCmd.Env = env
 	if out, err := buildCmd.CombinedOutput(); err != nil {
@@ -159,8 +165,8 @@ func ApplyUpdate(repoPath string, logFn func(string)) error {
 	// Delayed restart so HTTP response finishes clean before daemon restarts
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
-		_ = exec.Command("sudo", "systemctl", "restart", "lxd-manager-master").Run()
-		_ = exec.Command("systemctl", "restart", "lxd-manager-master").Run()
+		_ = exec.CommandContext(context.Background(), "sudo", "systemctl", "restart", "lxd-manager-master").Run()
+		_ = exec.CommandContext(context.Background(), "systemctl", "restart", "lxd-manager-master").Run()
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
 	}()

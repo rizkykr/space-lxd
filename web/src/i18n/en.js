@@ -223,6 +223,7 @@ export const en = {
   'common.start': 'Start',
 
   // LXD detail
+  'detail.notFound': 'Instance not found: {name}',
   'detail.breadcrumbNodes': 'Node Servers',
   'detail.breadcrumbNode': 'Node: {name}',
   'detail.typeContainer': 'LXC Container',
@@ -526,9 +527,9 @@ export const en = {
   'tpl.clean': 'Clean OS',
   'tpl.cleanDesc': 'Pure operating system without additional applications',
   'tpl.docker': 'Docker Host',
-  'tpl.dockerDesc': 'Pre-installed Docker Engine & Docker Compose',
+  'tpl.dockerDesc': 'Installs Docker Engine via get.docker.com',
   'tpl.nginx': 'Nginx Web Server',
-  'tpl.nginxDesc': 'Pre-installed Nginx HTTP/2 webserver',
+  'tpl.nginxDesc': 'Installs Nginx',
   'tpl.nodejs': 'Node.js & PM2',
   'tpl.nodejsDesc': 'Node.js 22 LTS & PM2 Process Manager',
   'tpl.python': 'Python 3 Environment',

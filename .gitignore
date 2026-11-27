@@ -34,3 +34,7 @@ Thumbs.db
 tmp/
 /tmp/
 .temp/
+/master
+/agent
+.jwt_secret
+backups/

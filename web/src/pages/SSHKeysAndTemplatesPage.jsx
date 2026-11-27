@@ -43,11 +43,13 @@ export function SSHKeysAndTemplatesPage() {
     }
   };
 
+  // Real backend cloud-init presets (template_preset); nothing else is pre-installed.
   const templates = [
-    { title: '🚀 Docker Host Server', desc: 'Pre-installed Docker Engine, Docker Compose, & SSH daemon.', tag: 'LXC Container' },
-    { title: '🌐 Nginx Web Server SSL', desc: 'Pre-installed Nginx HTTP/2 webserver with Let\'s Encrypt Certbot.', tag: 'LXC Container' },
-    { title: '🐍 Python FastAPI Microservice', desc: 'Python 3.12, Uvicorn, Virtualenv, & Gunicorn systemd service.', tag: 'LXC Container' },
-    { title: '⚡ Node.js 22 & PM2 Stack', desc: 'Node.js 22 LTS, PM2 Process Manager, & Git deploy pipeline.', tag: 'LXC Container' }
+    { id: 'none', title: 'Clean base', desc: 'Unprivileged base image, timezone + optional SSH key.', tag: 'LXD' },
+    { id: 'docker', title: 'Docker host', desc: 'cloud-init runcmd: curl -fsSL https://get.docker.com | sh', tag: 'cloud-init' },
+    { id: 'nginx', title: 'Nginx', desc: 'cloud-init runcmd: apt-get install -y nginx', tag: 'cloud-init' },
+    { id: 'nodejs', title: 'Node.js 22 + PM2', desc: 'cloud-init runcmd: NodeSource 22 + npm i -g pm2', tag: 'cloud-init' },
+    { id: 'python', title: 'Python', desc: 'cloud-init runcmd: python3 + pip + venv', tag: 'cloud-init' }
   ];
 
   return (
@@ -105,7 +107,11 @@ export function SSHKeysAndTemplatesPage() {
                     <p className="text-foreground font-bold">{k.name}</p>
                     <p className="text-[10px] text-muted-foreground truncate max-w-xs">{k.public_key}</p>
                   </div>
-                  <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
+                    <button title="Remove key" className="text-destructive text-[10px] hover:underline"
+                      onClick={async () => { await fetch(`/api/ssh-keys?id=${k.id}`, { method: 'DELETE' }); fetchKeys(); }}>✕</button>
+                  </div>
                 </div>
               ))
             )}

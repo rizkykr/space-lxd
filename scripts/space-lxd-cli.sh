@@ -163,7 +163,7 @@ quick_create() {
 
   if [ -n "$name" ]; then
     echo -e "${COLOR_CYAN}Meluncurkan instance '$name' ($image, ${ram}GB RAM, ${cpu} Cores)...${COLOR_RESET}"
-    lxc launch "$image" "$name" -c limits.memory="${ram}GB" -c limits.cpu="$cpu" -c security.nesting=true
+    lxc launch "$image" "$name" -c limits.memory="${ram}GB" -c limits.cpu="$cpu"
     echo -e "${COLOR_GREEN}✅ LXD Container '$name' berhasil diluncurkan!${COLOR_RESET}"
   fi
   read -p "Tekan Enter untuk kembali..."
@@ -208,14 +208,24 @@ check_and_update() {
   cd "$ROOT_DIR" 2>/dev/null || true
 
   # Fetch latest updates with safe.directory override
-  git -c safe.directory=* fetch origin main >/dev/null 2>&1 || git -c safe.directory=* fetch --all >/dev/null 2>&1 || true
+  git -c safe.directory="$ROOT_DIR" fetch origin main >/dev/null 2>&1 || git -c safe.directory="$ROOT_DIR" fetch --all >/dev/null 2>&1 || true
 
-  LOCAL_HASH=$(git -c safe.directory=* rev-parse --short HEAD 2>/dev/null)
+  # refuse to clobber local work
+  if [ -n "$(git -c safe.directory="$ROOT_DIR" status --porcelain 2>/dev/null)" ]; then
+    echo -e "  ${COLOR_RED}✗ Working tree has uncommitted changes; refusing to reset. Commit/stash first.${COLOR_RESET}"
+    read -p "Tekan Enter untuk kembali..."; return
+  fi
+  if [ -n "$(git -c safe.directory="$ROOT_DIR" rev-list origin/main..HEAD 2>/dev/null)" ]; then
+    echo -e "  ${COLOR_RED}✗ Local commits not on origin/main; refusing to reset. Push/backup first.${COLOR_RESET}"
+    read -p "Tekan Enter untuk kembali..."; return
+  fi
+
+  LOCAL_HASH=$(git -c safe.directory="$ROOT_DIR" rev-parse --short HEAD 2>/dev/null)
   [ -z "$LOCAL_HASH" ] && LOCAL_HASH="unknown"
 
-  REMOTE_HASH=$(git -c safe.directory=* rev-parse --short origin/main 2>/dev/null || git -c safe.directory=* rev-parse --short FETCH_HEAD 2>/dev/null)
+  REMOTE_HASH=$(git -c safe.directory="$ROOT_DIR" rev-parse --short origin/main 2>/dev/null || git -c safe.directory="$ROOT_DIR" rev-parse --short FETCH_HEAD 2>/dev/null)
   if [ -z "$REMOTE_HASH" ] || [ "$REMOTE_HASH" = "unknown" ]; then
-    REMOTE_HASH=$(git -c safe.directory=* ls-remote https://github.com/rizkykr/space-lxd.git HEAD 2>/dev/null | awk '{print substr($1,1,7)}')
+    REMOTE_HASH=$(git -c safe.directory="$ROOT_DIR" ls-remote https://github.com/rizkykr/space-lxd.git HEAD 2>/dev/null | awk '{print substr($1,1,7)}')
   fi
   if [ -z "$REMOTE_HASH" ] || [ "$REMOTE_HASH" = "unknown" ]; then
     REMOTE_HASH=$(curl -s --max-time 4 "https://api.github.com/repos/rizkykr/space-lxd/commits/main" 2>/dev/null | grep -o '"sha": "[^"]*' | head -n1 | cut -d'"' -f4 | cut -c1-7)
@@ -228,12 +238,20 @@ check_and_update() {
 
   if [ "$LOCAL_HASH" != "unknown" ] && [ "$REMOTE_HASH" != "unknown" ] && [ "$LOCAL_HASH" != "$REMOTE_HASH" ]; then
     echo -e "${COLOR_YELLOW}🚀 HORE! Update terbaru Space LXD tersedia di GitHub!${COLOR_RESET}"
-    read -p "Apakah Anda ingin melakukan update otomatis sekarang? (Y/n): " confirm
-    confirm=${confirm:-"Y"}
+    confirm=""
+    if [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ] || [ "${SPACE_LXD_UPDATE_YES:-}" = "1" ]; then
+      confirm="Y"
+    elif [ ! -t 0 ]; then
+      echo -e "  ${COLOR_RED}✗ Non-interactive shell; re-run with 'space-lxd update -y' or SPACE_LXD_UPDATE_YES=1.${COLOR_RESET}"
+      read -p "Tekan Enter untuk kembali..." || true; return
+    else
+      read -p "Apakah Anda ingin melakukan update otomatis sekarang? (y/N): " confirm || true
+      confirm=${confirm:-"N"}
+    fi
     if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
       echo -e "${COLOR_CYAN}Mengunduh kode terbaru dari GitHub...${COLOR_RESET}"
-      git -c safe.directory=* reset --hard origin/main
-      git -c safe.directory=* pull origin main
+      git -c safe.directory="$ROOT_DIR" reset --hard origin/main
+      git -c safe.directory="$ROOT_DIR" pull origin main
       echo -e "${COLOR_CYAN}Kompilasi biner dan aset React UI...${COLOR_RESET}"
       ./scripts/build.sh
       echo -e "${COLOR_GREEN}Merekonstruksi service Systemd...${COLOR_RESET}"

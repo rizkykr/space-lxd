@@ -57,7 +57,7 @@ export function NodesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {nodes.map(node => {
-          const lxdsCount = (node.lxds || node.instances || []).length;
+          const lxdsCount = (node.instances || []).length;
           const isEditing = editingNodeId === node.id;
           const isLoading = loadingNodeId === node.id;
 
@@ -101,7 +101,7 @@ export function NodesPage() {
                         </Button>
                       </div>
                       <p className="text-xs font-mono text-muted-foreground mt-1">
-                        IP: {node.custom_ip_domain ? <span className="text-emerald-400 font-bold" title={t('nodes.customDomainActive')}>{node.custom_ip_domain} ({node.ip})</span> : (node.ip || '127.0.0.1')}
+                        IP: {node.custom_ip_domain ? <span className="text-emerald-400 font-bold" title={t('nodes.customDomainActive')}>{node.custom_ip_domain} ({node.ip})</span> : (node.ip || '—')}
                       </p>
                     </div>
                   )}
@@ -110,7 +110,7 @@ export function NodesPage() {
               </div>
 
               <div className="text-xs font-mono text-foreground bg-background p-3 rounded-md border border-border space-y-1.5">
-                <div className="flex justify-between"><span>{t('nodes.osDistro')}:</span><span className="font-bold">{node.os_name || 'Linux'}</span></div>
+                <div className="flex justify-between"><span>{t('nodes.osDistro')}:</span><span className="font-bold">{node.os_name || '—'}</span></div>
                 <div className="flex justify-between"><span>Status:</span><span className={node.status === 'online' ? 'text-emerald-400 font-bold' : 'text-muted-foreground'}>{node.status.toUpperCase()}</span></div>
                 <div className="flex justify-between"><span>{t('nodes.uptime')}:</span><span className="text-muted-foreground">{node.uptime || '0m'}</span></div>
                 <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount} containers</span></div>

@@ -139,8 +139,14 @@ export function SetupPage({ onSetupComplete }) {
       });
 
       if (res.ok) {
-        const data = await res.json();
         setSuccessMsg(t('setup.success'));
+        // setup returns no token; log in with the just-created admin
+        const loginRes = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: payload.username, password: payload.password })
+        });
+        const data = loginRes.ok ? await loginRes.json() : { token: '', user: null };
         setTimeout(() => {
           onSetupComplete(data.token, data.user);
           navigate('/', { replace: true });

@@ -18,7 +18,7 @@ export function DashboardPage() {
   nodes.forEach(n => {
     totalRAMMB += (n.ram_total_mb || 0);
     usedRAMMB += (n.ram_used_mb || 0);
-    const lxds = n.lxds || n.instances || [];
+    const lxds = n.instances || [];
     totalLXDs += lxds.length;
     runningLXDs += lxds.filter(i => (i.status || '').toLowerCase() === 'running').length;
   });
@@ -126,7 +126,7 @@ export function DashboardPage() {
               <span>{t('dash.openTelemetry')}</span>
             </Button>
           </div>
-          <SVGSparklineChart points={[25, 32, 28, 45, 38, 52, 48, 60, 55, 68]} color="#38bdf8" max={100} height={150} />
+          <SVGSparklineChart points={[]} color="#38bdf8" max={100} height={150} />
         </Card>
 
         {/* Node Server Quick Status Card */}
@@ -145,13 +145,13 @@ export function DashboardPage() {
               >
                 <div>
                   <p className="text-foreground font-bold flex items-center gap-2">
-                    <span className="size-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span className={`size-2 rounded-full ${n.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                     <span>{n.name}</span>
                   </p>
-                  <p className="text-[10px] text-muted-foreground">{n.ip || '127.0.0.1'}</p>
+                  <p className="text-[10px] text-muted-foreground">{n.ip || '—'}</p>
                 </div>
                 <Badge variant={n.is_master ? 'info' : 'outline'}>
-                  {t('dash.lxds', { n: (n.lxds || n.instances || []).length })}
+                  {t('dash.lxds', { n: (n.instances || []).length })}
                 </Badge>
               </div>
             ))}

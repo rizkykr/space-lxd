@@ -89,7 +89,7 @@ export function MonitoringPage() {
       <div className="space-y-6">
         {activeNodes.map(node => {
           const isExpanded = !!expandedNodes[node.id];
-          const nodeLXDs = node.lxds || node.instances || [];
+          const nodeLXDs = node.instances || [];
 
           return (
             <Card key={node.id} className="p-6 space-y-6 shadow-md border-border">
@@ -101,7 +101,7 @@ export function MonitoringPage() {
                     {node.is_master ? <Badge variant="info">{t('node.masterNode')}</Badge> : <Badge variant="secondary">{t('node.workerNode')}</Badge>}
                   </div>
                   <p className="text-xs font-mono text-muted-foreground mt-1">
-                    IP Address: {node.ip || '127.0.0.1'} | OS: {node.os_name || 'Linux'} | Active LXDs: {nodeLXDs.length} containers
+                    IP Address: {node.ip || '—'} | OS: {node.os_name || '—'} | Active LXDs: {nodeLXDs.length} containers
                   </p>
                 </div>
 
@@ -115,9 +115,9 @@ export function MonitoringPage() {
                 <div className="space-y-2">
                   <div className="flex justify-between text-xs font-mono">
                     <span className="text-foreground font-bold">{t('mon.cpu')}</span>
-                    <span className="text-sky-400 font-bold">{(node.cpu_usage_pct || 15).toFixed(1)}%</span>
+                    <span className="text-sky-400 font-bold">{(node.cpu_usage_pct || 0).toFixed(1)}%</span>
                   </div>
-                  <SVGSparklineChart points={cpuHistory[node.id] || [12, 18, 15, 20, 25]} color="#38bdf8" max={100} height={120} />
+                  <SVGSparklineChart points={cpuHistory[node.id] || []} color="#38bdf8" max={100} height={120} />
                 </div>
 
                 <div className="space-y-2">
@@ -127,7 +127,7 @@ export function MonitoringPage() {
                       {(node.ram_used_mb / 1024).toFixed(1)} / {(node.ram_total_mb / 1024).toFixed(1)} GB
                     </span>
                   </div>
-                  <SVGSparklineChart points={ramHistory[node.id] || [40, 42, 45, 43, 48]} color="#a855f7" max={100} height={120} />
+                  <SVGSparklineChart points={ramHistory[node.id] || []} color="#a855f7" max={100} height={120} />
                 </div>
 
                 <div className="space-y-2">
@@ -135,7 +135,7 @@ export function MonitoringPage() {
                     <span className="text-foreground font-bold">{t('mon.network')}</span>
                     <span className="text-emerald-400 font-bold">{t('mon.kbs', { n: (netRate[node.id] || 0).toFixed(1) })}</span>
                   </div>
-                  <SVGSparklineChart points={netHistory[node.id] || [0]} color="#10b981" max={500} height={120} />
+                  <SVGSparklineChart points={netHistory[node.id] || []} color="#10b981" max={500} height={120} />
                 </div>
               </div>
 

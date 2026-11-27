@@ -1,0 +1,97 @@
+package lxd
+
+import "testing"
+
+func TestValidName(t *testing.T) {
+	good := []string{"web1", "a", "Web-1", "x9-y", "n0de_master"}
+	bad := []string{"", "-x", "a b", "a;b", "a$b", "a`b", "a/b", "a.b", "a\nb", "a\"b", "a'b", "a;rm -rf", "a|b", "a&&b", "a>b", stringsRepeat("a", 100)}
+	for _, g := range good {
+		if !validName(g) {
+			t.Fatalf("should accept %q", g)
+		}
+	}
+	for _, b := range bad {
+		if validName(b) {
+			t.Fatalf("should reject %q", b)
+		}
+	}
+}
+
+func stringsRepeat(s string, n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		out += s
+	}
+	return out
+}
+
+func TestParseSSHKey(t *testing.T) {
+	// a valid ed25519 key line
+	valid := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB3s8Y3eC4Nm8mZ5Jq1xJ5K4v1k3p0l2n4o5p6q7r8s9 comment-here"
+	out, err := ParseSSHKey(valid)
+	if err != nil {
+		t.Fatal("valid key rejected", err)
+	}
+	if out == "" || containsAny(out, []string{"\n", "\r", "#"}) {
+		t.Fatalf("not normalized: %q", out)
+	}
+	// injection attempts rejected
+	bad := []string{
+		"",
+		"ssh-ed25519 AAAA\nruncmd:\n - evil",
+		"ssh-ed25519 AAAA x'; rm -rf /; #",
+		"not a key",
+		"ssh-rsa", // incomplete
+	}
+	for _, b := range bad {
+		if _, err := ParseSSHKey(b); err == nil {
+			t.Fatalf("should reject %q", b)
+		}
+	}
+}
+
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if len(s) >= len(sub) {
+			for i := 0; i+len(sub) <= len(s); i++ {
+				if s[i:i+len(sub)] == sub {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestParseMemMB(t *testing.T) {
+	cases := map[string]int64{
+		"":        0,
+		"2GB":     2048,
+		"2GiB":    2048,
+		"2048MB":  2048,
+		"2048MiB": 2048,
+		"1GiB":    1024,
+		"50%":     0,
+		"foo":     0,
+	}
+	for in, want := range cases {
+		if got := parseMemMB(in); got != want {
+			t.Fatalf("parseMemMB(%q)=%d want %d", in, got, want)
+		}
+	}
+}
+
+func TestSafeZoneName(t *testing.T) {
+	if !safeZoneName("Asia/Jakarta") {
+		t.Fatal("valid tz")
+	}
+	if !safeZoneName("UTC") {
+		t.Fatal("UTC")
+	}
+	bad := []string{"", "a'b", `a"b`, "a;b", "a b", "..", "a/../b", "a$b", "a\nb", `a\b`, "a&b", "a|b"}
+	for _, b := range bad {
+		if safeZoneName(b) {
+			t.Fatalf("should reject %q", b)
+		}
+	}
+}

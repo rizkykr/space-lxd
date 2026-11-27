@@ -6,9 +6,12 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
 	"golang.org/x/crypto/bcrypt"
+	_ "modernc.org/sqlite"
 )
+
+// MinPasswordLength is the minimum admin password length.
+const MinPasswordLength = 8
 
 type Node struct {
 	ID              string    `json:"id"`
@@ -34,10 +37,11 @@ type Node struct {
 }
 
 type User struct {
-	ID        int64     `json:"id"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           int64     `json:"id"`
+	Username     string    `json:"username"`
+	Role         string    `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
+	TokenVersion int64     `json:"-"`
 }
 
 type JoinToken struct {
@@ -118,6 +122,7 @@ func (db *DB) createTables() error {
 		username TEXT UNIQUE NOT NULL,
 		password_hash TEXT NOT NULL,
 		role TEXT NOT NULL DEFAULT 'admin',
+		token_version INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 
@@ -189,6 +194,8 @@ func (db *DB) migrateColumns() {
 	for _, query := range columns {
 		_, _ = db.Exec(query)
 	}
+	// users table evolution
+	_, _ = db.Exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
 }
 
 func (db *DB) HasUsers() bool {
@@ -198,20 +205,20 @@ func (db *DB) HasUsers() bool {
 }
 
 func (db *DB) CreateAdminUser(username, password string) (*User, error) {
+	if len(password) < MinPasswordLength {
+		return nil, fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+	}
+	if len(password) > 72 {
+		return nil, fmt.Errorf("password must be at most 72 bytes")
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
+	// No "update existing" fallback: never overwrite an existing user's password.
 	res, err := db.Exec("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)", username, string(hash), "admin")
 	if err != nil {
-		// If username already exists in database, update password instead of returning UNIQUE constraint error
-		_, updateErr := db.Exec("UPDATE users SET password_hash = ?, role = 'admin' WHERE username = ?", string(hash), username)
-		if updateErr != nil {
-			return nil, err
-		}
-		var user User
-		_ = db.QueryRow("SELECT id, username, role, created_at FROM users WHERE username = ?", username).Scan(&user.ID, &user.Username, &user.Role, &user.CreatedAt)
-		return &user, nil
+		return nil, err
 	}
 	id, _ := res.LastInsertId()
 	_ = db.LogAuditAction("USER_SETUP", username, "Initial admin user created")
@@ -224,6 +231,12 @@ func (db *DB) CreateAdminUser(username, password string) (*User, error) {
 }
 
 func (db *DB) UpdateUserPassword(username, oldPassword, newPassword string) error {
+	if len(newPassword) < MinPasswordLength {
+		return fmt.Errorf("new password must be at least %d characters", MinPasswordLength)
+	}
+	if len(newPassword) > 72 {
+		return fmt.Errorf("new password must be at most 72 bytes")
+	}
 	var passwordHash string
 	err := db.QueryRow("SELECT password_hash FROM users WHERE username = ?", username).Scan(&passwordHash)
 	if err != nil {
@@ -231,7 +244,7 @@ func (db *DB) UpdateUserPassword(username, oldPassword, newPassword string) erro
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(oldPassword)); err != nil {
-		return fmt.Errorf("password lama salah")
+		return fmt.Errorf("old password is incorrect")
 	}
 
 	newHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
@@ -239,7 +252,8 @@ func (db *DB) UpdateUserPassword(username, oldPassword, newPassword string) erro
 		return err
 	}
 
-	_, err = db.Exec("UPDATE users SET password_hash = ? WHERE username = ?", string(newHash), username)
+	// Bump token_version to revoke previously issued JWTs.
+	_, err = db.Exec("UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE username = ?", string(newHash), username)
 	if err == nil {
 		_ = db.LogAuditAction("PASSWORD_CHANGE", username, "User changed password")
 	}
@@ -367,16 +381,16 @@ func (db *DB) CreateJoinToken(token string, durationMinutes int) error {
 }
 
 func (db *DB) ValidateAndConsumeJoinToken(token string, nodeID string) bool {
-	var expiresAt time.Time
-	var used bool
-	err := db.QueryRow("SELECT expires_at, used FROM join_tokens WHERE token = ?", token).Scan(&expiresAt, &used)
-	if err != nil || used {
+	// Atomically claim the token: single UPDATE with used=0 + not-expired guard.
+	// RowsAffected==1 means exactly one caller consumed it.
+	res, err := db.Exec("UPDATE join_tokens SET used = 1, node_id = ? WHERE token = ? AND used = 0 AND expires_at > ?", nodeID, token, time.Now())
+	if err != nil {
 		return false
 	}
-	if time.Now().After(expiresAt) {
+	n, _ := res.RowsAffected()
+	if n != 1 {
 		return false
 	}
-	_, _ = db.Exec("UPDATE join_tokens SET used = 1, node_id = ? WHERE token = ?", nodeID, token)
 	_ = db.LogAuditAction("NODE_JOIN", nodeID, "Worker Node joined cluster")
 	return true
 }
@@ -384,7 +398,8 @@ func (db *DB) ValidateAndConsumeJoinToken(token string, nodeID string) bool {
 func (db *DB) AuthenticateUser(username, password string) (*User, error) {
 	var u User
 	var passwordHash string
-	err := db.QueryRow("SELECT id, username, password_hash, role, created_at FROM users WHERE username = ?", username).Scan(&u.ID, &u.Username, &passwordHash, &u.Role, &u.CreatedAt)
+	var tokenVersion int64
+	err := db.QueryRow("SELECT id, username, password_hash, role, created_at, token_version FROM users WHERE username = ?", username).Scan(&u.ID, &u.Username, &passwordHash, &u.Role, &u.CreatedAt, &tokenVersion)
 	if err != nil {
 		return nil, fmt.Errorf("invalid credentials")
 	}
@@ -393,6 +408,7 @@ func (db *DB) AuthenticateUser(username, password string) (*User, error) {
 		return nil, fmt.Errorf("invalid credentials")
 	}
 
+	u.TokenVersion = tokenVersion
 	return &u, nil
 }
 
@@ -451,5 +467,37 @@ func (db *DB) Backup(path string) error {
 	}
 	escaped := strings.ReplaceAll(path, "'", "''")
 	_, err := db.Exec(fmt.Sprintf("VACUUM INTO '%s'", escaped))
+	return err
+}
+
+// GetTokenVersion returns the current token_version for revocation checks.
+func (db *DB) GetTokenVersion(userID int64) (int64, error) {
+	var v int64
+	err := db.QueryRow("SELECT token_version FROM users WHERE id = ?", userID).Scan(&v)
+	return v, err
+}
+
+// GetNode returns a single node by id.
+func (db *DB) GetNode(id string) (Node, error) {
+	var n Node
+	err := db.QueryRow("SELECT id, name, ip, custom_ip_domain, status, os_name, kernel, uptime, load_avg, cpu_cores, cpu_usage_pct, ram_total_mb, ram_used_mb, storage_total_gb, storage_used_gb, storage_usage_pct, is_master, last_seen, created_at FROM nodes WHERE id = ?", id).
+		Scan(&n.ID, &n.Name, &n.IP, &n.CustomIPDomain, &n.Status, &n.OSName, &n.Kernel, &n.Uptime, &n.LoadAvg, &n.CPUCores, &n.CPUUsagePct, &n.RAMTotalMB, &n.RAMUsedMB, &n.StorageTotalGB, &n.StorageUsedGB, &n.StorageUsagePct, &n.IsMaster, &n.LastSeen, &n.CreatedAt)
+	return n, err
+}
+
+// GetNodeSecret returns the per-node secret token.
+func (db *DB) GetNodeSecret(id string) (string, error) {
+	var s string
+	err := db.QueryRow("SELECT secret_token FROM nodes WHERE id = ?", id).Scan(&s)
+	return s, err
+}
+
+func (db *DB) SetNodeStatus(id, status string) error {
+	_, err := db.Exec("UPDATE nodes SET status = ? WHERE id = ?", status, id)
+	return err
+}
+
+func (db *DB) TouchNode(id string) error {
+	_, err := db.Exec("UPDATE nodes SET status = 'online', last_seen = CURRENT_TIMESTAMP WHERE id = ?", id)
 	return err
 }

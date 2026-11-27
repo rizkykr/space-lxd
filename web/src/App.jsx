@@ -37,7 +37,7 @@ export default function App() {
   const { setTheme } = useTheme();
   const [setupRequired, setSetupRequired] = useState(false);
   const [token, setToken] = useState(localStorage.getItem('lxd_token') || '');
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('lxd_user') || 'null'));
+  const [user, setUser] = useState(() => { try { return JSON.parse(localStorage.getItem('lxd_user') || 'null'); } catch { return null; } });
   const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {

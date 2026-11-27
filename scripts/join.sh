@@ -6,6 +6,9 @@
 
 set -e
 
+# minimal JSON string escaper (no external jq)
+json_str() { printf "%s" "$1" | sed "s/\\/\\\\/g; s/\"/\\\"/g; s/\r//g; s/\n/ /g"; }
+
 R=$'\033[0m'; BD=$'\033[1m'
 GRN=$'\033[38;5;42m'; CYN=$'\033[38;5;45m'; YLW=$'\033[38;5;220m'
 RED=$'\033[38;5;196m'; DIM=$'\033[38;5;240m'
@@ -289,7 +292,7 @@ for CAND in "${DEDUPED[@]}"; do
   echo "${DIM}  → Mencoba Master: ${CAND}${R}"
   REG_RESP=$(curl -s -f -m 8 -X POST "${CAND}/api/nodes/register" \
     -H "Content-Type: application/json" \
-    -d "{\"token\": \"${TOKEN}\", \"node_id\": \"${NODE_ID}\", \"node_name\": \"${NODE_NAME}\", \"custom_ip_domain\": \"${CUSTOM_IP_DOMAIN}\", \"ssh_pubkey\": \"${SSH_PUBKEY_CONTENT}\"}" || echo "")
+    -d "{\"token\":\"$(json_str "$TOKEN")\",\"node_id\":\"$(json_str "$NODE_ID")\",\"node_name\":\"$(json_str "$NODE_NAME")\",\"custom_ip_domain\":\"$(json_str "$CUSTOM_IP_DOMAIN")\",\"ssh_pubkey\":\"$(json_str "$SSH_PUBKEY_CONTENT")\"}" || echo "")
   if [ -n "$REG_RESP" ]; then
     REG_MASTER="$CAND"
     break

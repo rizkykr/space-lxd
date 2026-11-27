@@ -4,6 +4,7 @@
 package bench
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,15 +21,15 @@ import (
 )
 
 type HardwareInfo struct {
-	Hostname     string    `json:"hostname"`
-	OS           string    `json:"os"`
-	Kernel       string    `json:"kernel"`
-	Architecture string    `json:"architecture"`
-	Uptime       string    `json:"uptime"`
-	CPU          CPUInfo   `json:"cpu"`
-	RAMTotalMB   uint64    `json:"ram_total_mb"`
+	Hostname     string     `json:"hostname"`
+	OS           string     `json:"os"`
+	Kernel       string     `json:"kernel"`
+	Architecture string     `json:"architecture"`
+	Uptime       string     `json:"uptime"`
+	CPU          CPUInfo    `json:"cpu"`
+	RAMTotalMB   uint64     `json:"ram_total_mb"`
 	Disks        []DiskInfo `json:"disks"`
-	Networks     []NetInfo `json:"networks"`
+	Networks     []NetInfo  `json:"networks"`
 }
 
 type CPUInfo struct {
@@ -48,18 +49,18 @@ type DiskInfo struct {
 }
 
 type NetInfo struct {
-	Name    string   `json:"name"`
-	State   string   `json:"state"`
-	MAC     string   `json:"mac"`
-	Speed   string   `json:"speed"`
+	Name      string   `json:"name"`
+	State     string   `json:"state"`
+	MAC       string   `json:"mac"`
+	Speed     string   `json:"speed"`
 	Addresses []string `json:"addresses"`
 }
 
 type BenchmarkResult struct {
 	Timestamp      string  `json:"timestamp"`
 	DurationSec    float64 `json:"duration_sec"`
-	CPUScore       float64 `json:"cpu_score"`        // single-thread ops/s
-	CPUMultiScore  float64 `json:"cpu_multi_score"`  // multi-thread ops/s
+	CPUScore       float64 `json:"cpu_score"`       // single-thread ops/s
+	CPUMultiScore  float64 `json:"cpu_multi_score"` // multi-thread ops/s
 	MemoryWriteMBs float64 `json:"memory_write_mbs"`
 	MemoryReadMBs  float64 `json:"memory_read_mbs"`
 	DiskWriteMBs   float64 `json:"disk_write_mbs"`
@@ -107,7 +108,9 @@ func readFirstLine(path, prefix, strip string) string {
 }
 
 func readCmd(name string, args ...string) string {
-	out, err := exec.Command(name, args...).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).Output()
 	if err != nil {
 		return ""
 	}
@@ -126,10 +129,10 @@ func getCPUInfo() CPUInfo {
 		return cpu
 	}
 	var (
-		modelName        string
-		cores, siblings  int
-		sockets          = map[string]bool{}
-		freq             string
+		modelName       string
+		cores, siblings int
+		sockets         = map[string]bool{}
+		freq            string
 	)
 	for _, line := range strings.Split(string(data), "\n") {
 		parts := strings.SplitN(line, ":", 2)
@@ -203,7 +206,9 @@ func getDisks() []DiskInfo {
 	var disks []DiskInfo
 
 	// Prefer lsblk (JSON) when available for model/rotation info.
-	if out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,MODEL,SIZE,ROTA,MOUNTPOINTS,TYPE").Output(); err == nil {
+	ctxLsblk, cancelLsblk := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelLsblk()
+	if out, err := exec.CommandContext(ctxLsblk, "lsblk", "-J", "-b", "-o", "NAME,MODEL,SIZE,ROTA,MOUNTPOINTS,TYPE").Output(); err == nil {
 		var parsed struct {
 			BlockDevices []struct {
 				Name        string   `json:"name"`
@@ -301,12 +306,12 @@ func getNetworks() []NetInfo {
 // ── Benchmarks ──────────────────────────────────────────────────────────────────
 
 const (
-	refCPUScore  = 200_000_000.0 // single-thread integer loop ops/s on a modern desktop
-	refMemMBs    = 8000.0
-	refDiskMBs   = 1200.0
-	refNetMbps   = 200.0
-	memBenchMB   = 256
-	diskBenchMB  = 256
+	refCPUScore = 200_000_000.0 // single-thread integer loop ops/s on a modern desktop
+	refMemMBs   = 8000.0
+	refDiskMBs  = 1200.0
+	refNetMbps  = 200.0
+	memBenchMB  = 256
+	diskBenchMB = 256
 )
 
 func RunBenchmark() BenchmarkResult {
@@ -447,7 +452,7 @@ func benchDisk(sizeMB int) (writeMBs, readMBs float64) {
 var netTestURLs = []string{
 	"https://proof.ovh.net/files/5Mb.dat",
 	"https://speed.hetzner.de/10MB.bin",
-	"http://speedtest.tele2.net/5MB.zip",
+	"https://speedtest.tele2.net/5MB.zip",
 }
 
 func benchNetwork() (mbps float64, ok bool) {

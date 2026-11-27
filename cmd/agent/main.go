@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -50,7 +50,7 @@ func main() {
 			sleepDuration := currentBackoff + jitter
 
 			log.Printf("⚠️ Agent connection lost: %v. Retrying in %v...", err, sleepDuration.Truncate(100*time.Millisecond))
-			
+
 			select {
 			case <-time.After(sleepDuration):
 			case <-interrupt:
@@ -163,11 +163,15 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 			if err != nil {
 				*lxdFailCount++
 				log.Printf("⚠️ [Watchdog] Failed to query local LXD daemon (%d/3): %v", *lxdFailCount, err)
-				
+
 				// Self-Healing Trigger: If LXD Socket fails 3 times in a row, auto-restart lxd service
 				if *lxdFailCount >= 3 {
 					log.Printf("🚨 [Self-Healing Watchdog] LXD daemon unresponsive for 3 cycles! Triggering auto-restart of lxd service...")
-					_ = exec.Command("systemctl", "restart", "lxd").Run()
+					func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						defer cancel()
+						_ = exec.CommandContext(ctx, "systemctl", "restart", "lxd").Run()
+					}()
 					*lxdFailCount = 0
 				}
 			} else {
@@ -223,24 +227,30 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 		sessionID := msg.ReqID
 		var cmd *exec.Cmd
 
+		ctxTerm, cancelTerm := context.WithCancel(context.Background())
+		defer cancelTerm()
 		if msg.Type == ws.MsgHostTermOpen {
 			log.Printf("🖥️ [Agent Host Terminal Tunnel] Opening Host Shell for Node '%s' (session %s)", msg.NodeID, sessionID)
-			cmd = exec.Command("bash")
+			cmd = exec.CommandContext(ctxTerm, "bash")
 		} else {
 			log.Printf("🖥️ [Agent LXD Terminal Tunnel] Opening terminal for LXD '%s' (session %s)", instName, sessionID)
+			if !lxd.ValidInstanceName(instName) {
+				_ = conn.WriteJSON(ws.WSMessage{Type: ws.MsgTermClose, NodeID: msg.NodeID, ReqID: sessionID, Error: "invalid instance name"})
+				return
+			}
 			lxcBin := lxd.FindLXCBin()
 			shellScript := "if [ -x /bin/bash ]; then exec /bin/bash; elif [ -x /usr/bin/bash ]; then exec /usr/bin/bash; elif [ -x /bin/ash ]; then exec /bin/ash; else exec /bin/sh; fi"
-			cmd = exec.Command(lxcBin, "exec", instName, "--", "/bin/sh", "-c", shellScript)
+			cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "/bin/sh", "-c", shellScript)
 		}
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
 		ptmx, err := pty.Start(cmd)
 		if err != nil {
 			if msg.Type == ws.MsgHostTermOpen {
-				cmd = exec.Command("sh")
+				cmd = exec.CommandContext(ctxTerm, "sh")
 			} else {
 				lxcBin := lxd.FindLXCBin()
-				cmd = exec.Command(lxcBin, "exec", instName, "--", "sh")
+				cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "sh")
 			}
 			cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 			ptmx, err = pty.Start(cmd)
@@ -393,7 +403,7 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 			log.Printf("🚀 [Agent Self-Update] Received cluster update command from Master! Executing space-lxd update...")
 			go func() {
 				time.Sleep(1 * time.Second)
-				_ = exec.Command("sudo", "space-lxd", "update").Run()
+				_ = exec.Command("sudo", "space-lxd", "update", "-y").Run()
 			}()
 		case "get_hardware":
 			log.Printf("🖥️ [Agent] Gathering hardware info for node '%s'...", msg.NodeID)
@@ -421,17 +431,6 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 	}
 }
 
-func parseRAMGB(limitStr string) int {
-	clean := strings.TrimSuffix(limitStr, "GB")
-	val, err := strconv.Atoi(clean)
-	if err != nil || val <= 0 {
-		return 2
-	}
-	return val
-}
-
-// parseMasterURLs splits a (possibly comma-separated) MASTER_URL list into
-// clean endpoint strings, defaulting to localhost when empty.
 func parseMasterURLs(masterURL string) []string {
 	var out []string
 	for _, u := range strings.Split(masterURL, ",") {

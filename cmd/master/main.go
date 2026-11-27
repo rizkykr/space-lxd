@@ -2,12 +2,15 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,25 +35,26 @@ import (
 type NodeSnapshot struct {
 	db.Node
 	Instances  []lxd.LXD `json:"instances"`
-	Lxds       []lxd.LXD `json:"lxds"`
-	NetRxBytes uint64     `json:"net_rx_bytes"`
-	NetTxBytes uint64     `json:"net_tx_bytes"`
+	NetRxBytes uint64    `json:"net_rx_bytes"`
+	NetTxBytes uint64    `json:"net_tx_bytes"`
 }
 
 type Server struct {
-	cfg        config.MasterConfig
-	db         *db.DB
-	hub        *ws.Hub
-	upgrader   websocket.Upgrader
-	dashConns  sync.Map // *websocket.Conn -> bool
+	cfg       config.MasterConfig
+	db        *db.DB
+	hub       *ws.Hub
+	upgrader  websocket.Upgrader
+	dashConns sync.Map // *websocket.Conn -> bool
 
 	clusterMu   sync.Mutex
 	clusterSnap []NodeSnapshot
 	clusterAt   time.Time
 
-	versionMu  sync.Mutex
+	versionMu   sync.Mutex
 	versionInfo *updater.VersionInfo
-	versionAt  time.Time
+	versionAt   time.Time
+
+	authLimiter *auth.RateLimiter
 }
 
 const clusterSnapshotTTL = 5 * time.Second
@@ -95,11 +99,12 @@ func main() {
 	hub := ws.NewHub()
 
 	srv := &Server{
-		cfg:       cfg,
-		db:        database,
-		hub:       hub,
-		upgrader:  websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }},
+		cfg: cfg,
+		db:  database,
+		hub: hub,
 	}
+	srv.upgrader = websocket.Upgrader{CheckOrigin: srv.checkWSOrigin}
+	srv.authLimiter = auth.NewRateLimiter(10, time.Minute)
 
 	// Register Local Master Node in DB
 	masterHost := lxd.NewClient(cfg.LXDSocket).GetHostStats()
@@ -119,12 +124,9 @@ func main() {
 		StorageTotalGB:  masterHost.StorageTotalGB,
 		StorageUsedGB:   masterHost.StorageUsedGB,
 		StorageUsagePct: masterHost.StorageUsagePct,
-		SecretToken:     "master-secret-local",
+		SecretToken:     auth.GenerateRandomToken(32),
 		IsMaster:        true,
 	})
-
-	// Start embedded Local Agent in background so Master acts as a node too
-	go srv.startLocalAgent()
 
 	// Start Dashboard Live Broadcast Loop
 	go srv.startDashboardBroadcaster()
@@ -187,7 +189,26 @@ func main() {
 	})
 
 	log.Printf("🌐 Master Dashboard ready at: %s", cfg.MasterPublic)
-	if err := http.Serve(listener, srv.corsMiddleware(srv.gzipMiddleware(auth.JWTMiddleware(srv.cfg.JWTSecret, mux)))); err != nil {
+
+	handler := srv.securityHeadersMiddleware(srv.corsMiddleware(srv.gzipMiddleware(auth.JWTMiddleware(srv.cfg.JWTSecret, srv.maxBodyMiddleware(mux), srv.tokenRevoked))))
+
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second, // streaming + hijacked WS reset below
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	if srv.cfg.TLSCertFile != "" && srv.cfg.TLSKeyFile != "" {
+		log.Printf("🔒 TLS enabled")
+		if err := server.ServeTLS(listener, srv.cfg.TLSCertFile, srv.cfg.TLSKeyFile); err != nil {
+			log.Fatalf("❌ HTTP Server stopped: %v", err)
+		}
+		return
+	}
+	log.Printf("⚠️  Serving plain HTTP. Put a TLS reverse proxy in front, or set TLS_CERT_FILE/TLS_KEY_FILE, in production.")
+	if err := server.Serve(listener); err != nil {
 		log.Fatalf("❌ HTTP Server stopped: %v", err)
 	}
 }
@@ -213,6 +234,8 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 	}
 	return w.gz.Write(b)
 }
+
+func (w *gzipResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *gzipResponseWriter) Flush() {
 	if w.gz != nil {
@@ -244,7 +267,12 @@ func (s *Server) gzipMiddleware(next http.Handler) http.Handler {
 
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if origin != "" && s.originAllowed(origin, r) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == "OPTIONS" {
@@ -253,6 +281,57 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *Server) originAllowed(origin string, r *http.Request) bool {
+	for _, o := range s.cfg.AllowedOrigins {
+		if o == origin || o == "*" {
+			return true
+		}
+	}
+	// same-origin
+	if origin == "http://"+r.Host || origin == "https://"+r.Host {
+		return true
+	}
+	return false
+}
+
+func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		if r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// maxBodyMiddleware caps request body size for /api/* (websockets excluded).
+func (s *Server) maxBodyMiddleware(next http.Handler) http.Handler {
+	const maxBody = 4 << 20
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// tokenRevoked rejects tokens whose token_version is stale.
+func (s *Server) tokenRevoked(c *auth.Claims) bool {
+	if c == nil {
+		return true
+	}
+	v, err := s.db.GetTokenVersion(c.UserID)
+	if err != nil {
+		return false // user lookup failed; don't hard-fail here
+	}
+	return v != c.TokenVersion
 }
 
 // ── HTTP API Handlers ───────────────────────────────────────────────
@@ -276,6 +355,11 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// Only allow first-time setup. Never overwrite an existing admin.
+	if s.db.HasUsers() {
+		http.Error(w, "setup already completed", http.StatusForbidden)
+		return
+	}
 	var req struct {
 		Username     string `json:"username"`
 		Password     string `json:"password"`
@@ -292,14 +376,23 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := s.db.CreateAdminUser(req.Username, req.Password)
+	masterPublic := ""
+	if req.MasterPublic != "" {
+		if !validMasterURL(req.MasterPublic) {
+			http.Error(w, "invalid master_public URL", http.StatusBadRequest)
+			return
+		}
+		masterPublic = strings.TrimRight(req.MasterPublic, "/")
+	}
+
+	_, err := s.db.CreateAdminUser(req.Username, req.Password)
 	if err != nil {
-		http.Error(w, "Failed to create admin user: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, "Failed to create admin user: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	if req.MasterPublic != "" {
-		s.cfg.MasterPublic = req.MasterPublic
+	if masterPublic != "" {
+		s.cfg.MasterPublic = masterPublic
 	}
 
 	// Persist optional initial configuration chosen during the setup wizard
@@ -321,18 +414,37 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 	if req.DefaultDisk != "" {
 		_ = s.db.SetSetting("default_disk_gb", req.DefaultDisk)
 	}
-	if req.MasterPublic != "" {
-		_ = s.db.SetSetting("master_public_url", req.MasterPublic)
+	if masterPublic != "" {
+		_ = s.db.SetSetting("master_public_url", masterPublic)
 	}
 
-	token, _ := auth.GenerateToken(user.ID, user.Username, user.Role, s.cfg.JWTSecret)
-
+	// No token returned; caller should POST /api/auth/login.
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"status": "ok",
-		"token":  token,
-		"user":   user,
-	})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func validMasterURL(u string) bool {
+	if u == "" || strings.ContainsAny(u, "\r\n'\"\\ $;&|()<>") {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(u))
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+	if parsed.Host == "" {
+		return false
+	}
+	// no userinfo tricks, no shell metachars in host
+	if parsed.User != nil {
+		return false
+	}
+	if strings.ContainsAny(parsed.Host, " \t\n\r'\"\\$&;|<>") {
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -350,13 +462,18 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// require an authenticated session and that you change your own password
+	if claims, ok := auth.ClaimsFrom(r); !ok || claims.Username != req.Username {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if err := s.db.UpdateUserPassword(req.Username, req.OldPassword, req.NewPassword); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Password berhasil diperbarui"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Password updated"})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -373,13 +490,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	key := r.RemoteAddr + "|" + req.Username
+	if s.authLimiter != nil && !s.authLimiter.Allow(key) {
+		http.Error(w, "too many attempts, slow down", http.StatusTooManyRequests)
+		return
+	}
+
 	user, err := s.db.AuthenticateUser(req.Username, req.Password)
 	if err != nil {
 		http.Error(w, "Invalid username or password", http.StatusUnauthorized)
 		return
 	}
 
-	token, err := auth.GenerateToken(user.ID, user.Username, user.Role, s.cfg.JWTSecret)
+	token, err := auth.GenerateToken(user.ID, user.Username, user.Role, s.cfg.JWTSecret, user.TokenVersion)
 	if err != nil {
 		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
 		return
@@ -402,15 +525,21 @@ func (s *Server) handleGetNodes(w http.ResponseWriter, r *http.Request) {
 // rebuilt at most once per clusterSnapshotTTL to avoid hammering LXD & exec.
 func (s *Server) getClusterSnapshot() []NodeSnapshot {
 	s.clusterMu.Lock()
-	defer s.clusterMu.Unlock()
-
 	if s.clusterSnap != nil && time.Since(s.clusterAt) < clusterSnapshotTTL {
-		return s.clusterSnap
+		snap := s.clusterSnap
+		s.clusterMu.Unlock()
+		return snap
 	}
+	s.clusterMu.Unlock()
 
-	s.clusterSnap = s.buildClusterSnapshot()
+	// Build WITHOUT holding clusterMu across external calls (LXD/exec/DB).
+	snap := s.buildClusterSnapshot()
+
+	s.clusterMu.Lock()
+	s.clusterSnap = snap
 	s.clusterAt = time.Now()
-	return s.clusterSnap
+	s.clusterMu.Unlock()
+	return snap
 }
 
 func (s *Server) buildClusterSnapshot() []NodeSnapshot {
@@ -424,24 +553,26 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 		insts := []lxd.LXD{}
 		var netRx, netTx uint64
 		if agent, ok := s.hub.GetAgent(n.ID); ok {
+			// copy dynamic fields under lock (no data race)
+			hb, instances, _ := agent.Snapshot()
 			n.Status = "online"
-			n.CPUUsagePct = agent.HostStats.CPUUsagePct
-			n.RAMUsedMB = agent.HostStats.RAMUsedMB
-			n.RAMTotalMB = agent.HostStats.RAMTotalMB
-			n.CPUCores = agent.HostStats.CPUCores
-			n.StorageTotalGB = agent.HostStats.StorageTotalGB
-			n.StorageUsedGB = agent.HostStats.StorageUsedGB
-			n.StorageUsagePct = agent.HostStats.StorageUsagePct
-			n.OSName = agent.HostStats.OS
-			n.Kernel = agent.HostStats.Kernel
-			n.Uptime = agent.HostStats.Uptime
-			n.LoadAvg = agent.HostStats.LoadAvg
-			if agent.HostStats.IP != "" {
-				n.IP = agent.HostStats.IP
+			n.CPUUsagePct = hb.CPUUsagePct
+			n.RAMUsedMB = hb.RAMUsedMB
+			n.RAMTotalMB = hb.RAMTotalMB
+			n.CPUCores = hb.CPUCores
+			n.StorageTotalGB = hb.StorageTotalGB
+			n.StorageUsedGB = hb.StorageUsedGB
+			n.StorageUsagePct = hb.StorageUsagePct
+			n.OSName = hb.OS
+			n.Kernel = hb.Kernel
+			n.Uptime = hb.Uptime
+			n.LoadAvg = hb.LoadAvg
+			if hb.IP != "" {
+				n.IP = hb.IP
 			}
-			netRx = agent.HostStats.NetRxBytes
-			netTx = agent.HostStats.NetTxBytes
-			insts = agent.Instances
+			netRx = hb.NetRxBytes
+			netTx = hb.NetTxBytes
+			insts = instances
 		} else if n.IsMaster {
 			n.Status = "online"
 			client := lxd.NewClient(s.cfg.LXDSocket)
@@ -463,11 +594,12 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 			netRx = stats.NetRxBytes
 			netTx = stats.NetTxBytes
 			insts, _ = client.ListInstances()
+		} else if !n.IsMaster {
+			n.Status = "offline"
 		}
 		result = append(result, NodeSnapshot{
 			Node:       n,
 			Instances:  insts,
-			Lxds:       insts,
 			NetRxBytes: netRx,
 			NetTxBytes: netTx,
 		})
@@ -487,9 +619,15 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	masterHost := s.cfg.MasterPublic
+	masterHost := strings.TrimRight(s.cfg.MasterPublic, "/")
+	if !validMasterURL(masterHost) {
+		http.Error(w, "master_public_url is not a valid http(s) URL", http.StatusInternalServerError)
+		return
+	}
 	eps := strings.Join(s.discoverMasterEndpoints(), ",")
-	joinCommand := fmt.Sprintf("curl -sSL %s/join.sh | sudo bash -s -- --master %s --endpoints '%s' --token %s", masterHost, masterHost, eps, tokenStr)
+	// shell-quote every interpolated value; the result is meant to run as root.
+	joinCommand := fmt.Sprintf("curl -sSL %s | sudo bash -s -- --master %s --endpoints %s --token %s",
+		shellQuote(masterHost+"/join.sh"), shellQuote(masterHost), shellQuote(eps), shellQuote(tokenStr))
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{
@@ -554,14 +692,16 @@ func (s *Server) discoverMasterEndpoints() []string {
 
 // detectTailscale returns the node's Tailscale IPv4 and MagicDNS hostname (if any).
 func detectTailscale() (ip, name string) {
-	out, err := exec.Command("tailscale", "ip", "-4").Output()
+	ctxTS, cancelTS := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelTS()
+	out, err := exec.CommandContext(ctxTS, "tailscale", "ip", "-4").Output()
 	if err == nil {
 		first := strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
 		if first != "" {
 			ip = first
 		}
 	}
-	out2, err2 := exec.Command("tailscale", "status", "--json").Output()
+	out2, err2 := exec.CommandContext(ctxTS, "tailscale", "status", "--json").Output()
 	if err2 == nil {
 		var st struct {
 			MagicDNSSuffix string `json:"MagicDNSSuffix"`
@@ -631,18 +771,24 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.db.ValidateAndConsumeJoinToken(req.Token, req.NodeID) {
+	nodeID := strings.TrimSpace(req.NodeID)
+	if nodeID == "" || nodeID == "local-master" {
+		http.Error(w, "invalid node id", http.StatusBadRequest)
+		return
+	}
+	if !s.db.ValidateAndConsumeJoinToken(req.Token, nodeID) {
 		http.Error(w, "Invalid or expired join token", http.StatusForbidden)
 		return
 	}
 
 	secretToken := auth.GenerateRandomToken(32)
 
+	customDomain := strings.TrimSpace(req.CustomIPDomain)
 	err := s.db.UpsertNode(db.Node{
-		ID:             req.NodeID,
+		ID:             nodeID,
 		Name:           req.NodeName,
 		IP:             r.RemoteAddr,
-		CustomIPDomain: strings.TrimSpace(req.CustomIPDomain),
+		CustomIPDomain: customDomain,
 		Status:         "online",
 		SecretToken:    secretToken,
 		IsMaster:       false,
@@ -652,13 +798,13 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("✅ Node registered -> ID: %s | Name: %s", req.NodeID, req.NodeName)
+	log.Printf("✅ Node registered -> ID: %s | Name: %s", nodeID, req.NodeName)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"status":       "registered",
 		"secret_token": secretToken,
-		"node_id":      req.NodeID,
+		"node_id":      nodeID,
 	})
 }
 
@@ -693,9 +839,25 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		SnapEnabled    bool   `json:"snap_enabled"`
 		SnapCron       string `json:"snap_cron"`
 		RetentionDays  int    `json:"retention_days"`
+		Confirm        string `json:"confirm"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+
+	nodeID = strings.TrimSpace(nodeID)
+	// validate instance/snapshot names before passing to lxc (no arg injection)
+	if req.Name != "" && !lxd.ValidInstanceName(req.Name) {
+		http.Error(w, "invalid instance name", http.StatusBadRequest)
+		return
+	}
+	if req.SnapName != "" && !lxd.ValidInstanceName(req.SnapName) {
+		http.Error(w, "invalid snapshot name", http.StatusBadRequest)
+		return
+	}
+	if req.Action == "launch" && !lxd.ValidInstanceName(req.Name) {
+		http.Error(w, "invalid instance name", http.StatusBadRequest)
 		return
 	}
 
@@ -705,6 +867,10 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		newName := strings.TrimSpace(req.NewName)
 		if newName == "" {
 			http.Error(w, "Nama baru tidak boleh kosong", http.StatusBadRequest)
+			return
+		}
+		if !validNodeName(newName) {
+			http.Error(w, "invalid node name", http.StatusBadRequest)
 			return
 		}
 		if err := s.db.UpdateNodeName(nodeID, newName); err != nil {
@@ -729,29 +895,37 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Action == "delete_node" {
+		// Hard safety: never purge the master node.
+		if nodeID == "local-master" {
+			http.Error(w, "refusing to delete the local master node", http.StatusBadRequest)
+			return
+		}
+		// Require explicit server-side confirmation matching the node id.
+		if strings.TrimSpace(req.Confirm) != nodeID {
+			http.Error(w, "confirmation required: set confirm to the node id", http.StatusBadRequest)
+			return
+		}
 		log.Printf("🗑️ Request deleting Node '%s' and purging all its LXD containers...", nodeID)
-		
-		// 1. Purge all LXD containers on the node
+
+		// 1. Purge all LXD containers on the node; stop on first error.
+		purged := 0
 		if agent, ok := s.hub.GetAgent(nodeID); ok {
-			for _, inst := range agent.Instances {
-				log.Printf("Deleting LXD '%s' on node '%s' before purging node...", inst.Name, nodeID)
-				_, _ = s.hub.SendRPC(nodeID, "delete", ws.RPCReqPayload{Name: inst.Name}, 15*time.Second)
-			}
-		} else if nodeID == "local-master" {
-			lxdClient := lxd.NewClient(s.cfg.LXDSocket)
-			if insts, err := lxdClient.ListInstances(); err == nil {
-				for _, inst := range insts {
-					_ = lxdClient.DeleteInstance(inst.Name)
+			_, instances, _ := agent.Snapshot()
+			for _, inst := range instances {
+				if _, err := s.hub.SendRPC(nodeID, "delete", ws.RPCReqPayload{Name: inst.Name}, 15*time.Second); err != nil {
+					http.Error(w, fmt.Sprintf("failed to delete instance '%s': %v", inst.Name, err), http.StatusInternalServerError)
+					return
 				}
+				purged++
 			}
 		}
 
-		// 2. Remove Node entry from DB
+		// 2. Remove Node entry from DB only after successful purge.
 		if err := s.db.DeleteNode(nodeID); err != nil {
 			http.Error(w, "Gagal menghapus node dari database: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		_ = s.db.LogAuditAction("DELETE_NODE", nodeID, "Deleted worker node and purged all containers")
+		_ = s.db.LogAuditAction("DELETE_NODE", nodeID, fmt.Sprintf("Deleted worker node and purged %d containers", purged))
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Node dan seluruh LXD container di dalamnya berhasil dihapus"})
@@ -764,37 +938,59 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		switch req.Action {
 		case "start":
 			err = lxdClient.StartInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("START_LXD", req.Name, "Started LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("START_LXD", req.Name, "Started LXD container on Master")
+			}
 		case "stop":
 			err = lxdClient.StopInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("STOP_LXD", req.Name, "Stopped LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("STOP_LXD", req.Name, "Stopped LXD container on Master")
+			}
 		case "restart":
 			err = lxdClient.RestartInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("RESTART_LXD", req.Name, "Restarted LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("RESTART_LXD", req.Name, "Restarted LXD container on Master")
+			}
 		case "pause":
 			err = lxdClient.PauseInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("PAUSE_LXD", req.Name, "Paused LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("PAUSE_LXD", req.Name, "Paused LXD container on Master")
+			}
 		case "resume":
 			err = lxdClient.ResumeInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("RESUME_LXD", req.Name, "Resumed LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("RESUME_LXD", req.Name, "Resumed LXD container on Master")
+			}
 		case "delete":
 			err = lxdClient.DeleteInstance(req.Name)
-			if err == nil { _ = s.db.LogAuditAction("DELETE_LXD", req.Name, "Deleted LXD container on Master") }
+			if err == nil {
+				_ = s.db.LogAuditAction("DELETE_LXD", req.Name, "Deleted LXD container on Master")
+			}
 		case "update_config":
 			err = lxdClient.UpdateInstanceConfig(req.Name, req.RAMGB, req.CPUCores, req.Autostart)
-			if err == nil { _ = s.db.LogAuditAction("UPDATE_CONFIG", req.Name, fmt.Sprintf("Updated RAM: %dGB, Cores: %d", req.RAMGB, req.CPUCores)) }
+			if err == nil {
+				_ = s.db.LogAuditAction("UPDATE_CONFIG", req.Name, fmt.Sprintf("Updated RAM: %dGB, Cores: %d", req.RAMGB, req.CPUCores))
+			}
 		case "create_snapshot":
 			err = lxdClient.CreateSnapshot(req.Name, req.SnapName)
-			if err == nil { _ = s.db.LogAuditAction("CREATE_SNAPSHOT", req.Name, fmt.Sprintf("Created snapshot '%s'", req.SnapName)) }
+			if err == nil {
+				_ = s.db.LogAuditAction("CREATE_SNAPSHOT", req.Name, fmt.Sprintf("Created snapshot '%s'", req.SnapName))
+			}
 		case "restore_snapshot":
 			err = lxdClient.RestoreSnapshot(req.Name, req.SnapName)
-			if err == nil { _ = s.db.LogAuditAction("RESTORE_SNAPSHOT", req.Name, fmt.Sprintf("Restored snapshot '%s'", req.SnapName)) }
+			if err == nil {
+				_ = s.db.LogAuditAction("RESTORE_SNAPSHOT", req.Name, fmt.Sprintf("Restored snapshot '%s'", req.SnapName))
+			}
 		case "delete_snapshot":
 			err = lxdClient.DeleteSnapshot(req.Name, req.SnapName)
-			if err == nil { _ = s.db.LogAuditAction("DELETE_SNAPSHOT", req.Name, fmt.Sprintf("Deleted snapshot '%s'", req.SnapName)) }
+			if err == nil {
+				_ = s.db.LogAuditAction("DELETE_SNAPSHOT", req.Name, fmt.Sprintf("Deleted snapshot '%s'", req.SnapName))
+			}
 		case "update_snapshot_schedule":
 			err = lxdClient.UpdateSnapshotSchedule(req.Name, req.SnapEnabled, req.SnapCron, req.RetentionDays)
-			if err == nil { _ = s.db.LogAuditAction("UPDATE_SNAPSHOT_SCHEDULE", req.Name, fmt.Sprintf("Updated snapshot schedule: %s", req.SnapCron)) }
+			if err == nil {
+				_ = s.db.LogAuditAction("UPDATE_SNAPSHOT_SCHEDULE", req.Name, fmt.Sprintf("Updated snapshot schedule: %s", req.SnapCron))
+			}
 		case "get_snapshots":
 			snapData, snapErr := lxdClient.GetInstanceSnapshotsAndSchedule(req.Name)
 			if snapErr != nil {
@@ -836,6 +1032,7 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.Header().Set("X-Content-Type-Options", "nosniff")
 				w.Header().Set("Cache-Control", "no-cache")
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Time{}) // long stream
 				flusher, ok := w.(http.Flusher)
 
 				logFn := func(msg string) {
@@ -938,6 +1135,7 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{}) // long stream
 		flusher, ok := w.(http.Flusher)
 
 		logFn := func(msg string) {
@@ -1015,6 +1213,21 @@ func (s *Server) handleGetAuditLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSSHKeys(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "DELETE" {
+		idStr := r.URL.Query().Get("id")
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil || id <= 0 {
+			http.Error(w, "invalid id", http.StatusBadRequest)
+			return
+		}
+		if err := s.db.DeleteSSHKey(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		return
+	}
 	if r.Method == "POST" {
 		var req struct {
 			Name      string `json:"name"`
@@ -1024,7 +1237,12 @@ func (s *Server) handleSSHKeys(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid name or public key", http.StatusBadRequest)
 			return
 		}
-		if err := s.db.AddSSHKey(req.Name, req.PublicKey); err != nil {
+		normalized, kerr := lxd.ParseSSHKey(req.PublicKey)
+		if kerr != nil {
+			http.Error(w, "invalid public key: "+kerr.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := s.db.AddSSHKey(req.Name, normalized); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -1050,6 +1268,7 @@ func (s *Server) handleWSAgent(w http.ResponseWriter, r *http.Request) {
 		log.Printf("WS Upgrade error: %v", err)
 		return
 	}
+	_ = conn.SetWriteDeadline(time.Time{})
 
 	var regMsg ws.WSMessage
 	if err := conn.ReadJSON(&regMsg); err != nil {
@@ -1069,14 +1288,54 @@ func (s *Server) handleWSAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(regMsg.Payload, &regPayload)
 
-	agent := s.hub.RegisterAgentConn(regPayload.NodeID, regPayload.NodeName, conn)
-	defer s.hub.UnregisterAgentConn(regPayload.NodeID)
+	nodeID := strings.TrimSpace(regPayload.NodeID)
+	// Reject empty id, master impersonation, and unauthenticated/wrong-secret agents.
+	if nodeID == "" || nodeID == "local-master" {
+		conn.Close()
+		return
+	}
+	secret, err := s.db.GetNodeSecret(nodeID)
+	if err != nil || secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(regPayload.SecretToken)) != 1 {
+		log.Printf("Rejected agent registration for node %q", nodeID)
+		conn.Close()
+		return
+	}
+
+	agent := s.hub.RegisterAgentConn(nodeID, regPayload.NodeName, conn)
+	_ = s.db.TouchNode(nodeID)
+	defer func() {
+		s.hub.UnregisterAgentConn(nodeID, conn)
+		_ = s.db.SetNodeStatus(nodeID, "offline")
+	}()
+
+	// Server-side keepalive: agent expects ping/pong; ensure half-open conns die.
+	conn.SetReadLimit(ws.WSReadLimit)
+	_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+	conn.SetPongHandler(func(string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		return nil
+	})
+	pingTicker := time.NewTicker(30 * time.Second)
+	defer pingTicker.Stop()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-pingTicker.C:
+				_ = conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second))
+			case <-done:
+				return
+			}
+		}
+	}()
 
 	for {
 		var msg ws.WSMessage
 		if err := conn.ReadJSON(&msg); err != nil {
 			break
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
 		s.hub.HandleAgentMessage(agent, msg)
 	}
 }
@@ -1086,6 +1345,8 @@ func (s *Server) handleWSDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	_ = conn.SetWriteDeadline(time.Time{}) // hijacked; not bound by http.Server.WriteTimeout
+	conn.SetReadLimit(ws.WSReadLimit)
 	s.dashConns.Store(conn, true)
 	defer func() {
 		s.dashConns.Delete(conn)
@@ -1131,6 +1392,7 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
 
 	instName := r.URL.Query().Get("name")
@@ -1138,6 +1400,10 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 
 	if instName == "" {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte("Error: LXD instance name required\r\n"))
+		return
+	}
+	if !lxd.ValidInstanceName(instName) {
+		_ = conn.WriteMessage(websocket.TextMessage, []byte("Error: invalid LXD instance name\r\n"))
 		return
 	}
 
@@ -1163,10 +1429,10 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isWorker {
-		sessionID := fmt.Sprintf("term_%d", time.Now().UnixNano())
+		sessionID := ws.NewSessionID("term_")
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[32m🔌 Opening direct WebSocket PTY Tunnel to LXD '%s' on Worker Node...\x1b[0m\r\n\r\n", instName)))
 
-		s.hub.RegisterTermSession(sessionID, conn)
+		s.hub.RegisterTermSession(sessionID, conn, nodeID)
 		defer s.hub.UnregisterTermSession(sessionID)
 
 		// 1. Send TERM_OPEN to Worker Agent over Agent WebSocket
@@ -1183,16 +1449,25 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 			if idx := strings.Index(cleanIP, ":"); idx != -1 {
 				cleanIP = cleanIP[:idx]
 			}
+			// no SSH host injection: no userinfo, no whitespace/metachars, no leading dash
+			if cleanIP == "" || strings.HasPrefix(cleanIP, "-") || strings.ContainsAny(cleanIP, "@ \t\n\r'\"\\$&;|<>`/") {
+				_ = conn.WriteMessage(websocket.TextMessage, []byte("\x1b[31mInvalid worker IP; cannot SSH.\x1b[0m\r\n"))
+				return
+			}
 			_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[33m⚠️ Agent WS Tunnel unavailable (%v). Falling back to SSH tunnel (%s)...\x1b[0m\r\n\r\n", err, cleanIP)))
-			
+
 			sshOpts := []string{
-				"-o", "StrictHostKeyChecking=no",
+				"-o", "StrictHostKeyChecking=accept-new",
+				"-o", "UserKnownHostsFile=" + filepath.Join(os.TempDir(), "space-lxd-known_hosts"),
 				"-o", "ConnectTimeout=10",
 				"-t",
 				fmt.Sprintf("space-lxd@%s", cleanIP),
-				fmt.Sprintf("lxc exec %s -- /bin/sh -c 'if [ -x /bin/bash ]; then exec /bin/bash; elif [ -x /usr/bin/bash ]; then exec /usr/bin/bash; elif [ -x /bin/ash ]; then exec /bin/ash; else exec /bin/sh; fi'", instName),
+				"lxc", "exec", instName, "--", "/bin/sh", "-c", "if [ -x /bin/bash ]; then exec /bin/bash; elif [ -x /usr/bin/bash ]; then exec /usr/bin/bash; elif [ -x /bin/ash ]; then exec /bin/ash; else exec /bin/sh; fi",
 			}
-			cmd = exec.Command("ssh", sshOpts...)
+			// instance name validated; no shell injection into the remote command.
+			ctxSSH, cancelSSH := context.WithCancel(context.Background())
+			defer cancelSSH()
+			cmd = exec.CommandContext(ctxSSH, "ssh", sshOpts...)
 			cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
 			ptmx, ptyErr := pty.Start(cmd)
@@ -1261,13 +1536,15 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 
 	// Target LXD is on local master node -> Execute universal shell launcher (supports Alpine, Ubuntu, Debian, CentOS, Arch)
 	shellScript := "if [ -x /bin/bash ]; then exec /bin/bash; elif [ -x /usr/bin/bash ]; then exec /usr/bin/bash; elif [ -x /bin/ash ]; then exec /bin/ash; else exec /bin/sh; fi"
-	cmd = exec.Command(lxcBin, "exec", instName, "--", "/bin/sh", "-c", shellScript)
+	ctxTerm, cancelTerm := context.WithCancel(context.Background())
+	defer cancelTerm()
+	cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "/bin/sh", "-c", shellScript)
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		// Fallback to simple sh if needed
-		cmd = exec.Command(lxcBin, "exec", instName, "--", "sh")
+		cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "sh")
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 		ptmx, err = pty.Start(cmd)
 	}
@@ -1350,6 +1627,7 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
 
 	nodeID := r.URL.Query().Get("nodeId")
@@ -1372,10 +1650,10 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !isMasterNode {
-		sessionID := fmt.Sprintf("host_term_%d", time.Now().UnixNano())
+		sessionID := ws.NewSessionID("host_term_")
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[32m🔌 Opening direct Host Shell WebSocket PTY Tunnel to Worker Node '%s' (%s)...\x1b[0m\r\n\r\n", nodeName, nodeIP)))
 
-		s.hub.RegisterTermSession(sessionID, conn)
+		s.hub.RegisterTermSession(sessionID, conn, nodeID)
 		defer s.hub.UnregisterTermSession(sessionID)
 
 		openMsg := ws.WSMessage{
@@ -1416,11 +1694,13 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Spawn local bash on the master host
-	cmd := exec.Command("bash")
+	ctxHost, cancelHost := context.WithCancel(context.Background())
+	defer cancelHost()
+	cmd := exec.CommandContext(ctxHost, "bash")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
-		cmd = exec.Command("sh")
+		cmd = exec.CommandContext(ctxHost, "sh")
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 		ptmx, err = pty.Start(cmd)
 	}
@@ -1519,12 +1799,6 @@ func (s *Server) handleDownloadAgent(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, file)
 }
 
-func (s *Server) startLocalAgent() {
-	time.Sleep(2 * time.Second)
-	log.Println("🔄 Embedded Local Master Agent monitoring initialized")
-}
-
-// startDBMaintenance runs periodic database pruning and backups (daily).
 func (s *Server) startDBMaintenance() {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
@@ -1604,10 +1878,19 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for k, v := range req {
-			_ = s.db.SetSetting(k, v)
+			if !allowedSettingKey(k) {
+				http.Error(w, "unknown setting key: "+k, http.StatusBadRequest)
+				return
+			}
 			if k == "master_public_url" && v != "" {
+				if !validMasterURL(v) {
+					http.Error(w, "invalid master_public_url", http.StatusBadRequest)
+					return
+				}
+				v = strings.TrimRight(v, "/")
 				s.cfg.MasterPublic = v
 			}
+			_ = s.db.SetSetting(k, v)
 		}
 		_ = s.db.LogAuditAction("UPDATE_SETTINGS", "global", "Updated global cluster settings")
 		w.Header().Set("Content-Type", "application/json")
@@ -1666,6 +1949,7 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{}) // long stream
 
 	flusher, flusherOk := w.(http.Flusher)
 
@@ -1688,4 +1972,33 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 		logFn("📢 Menyiarkan (broadcasting) instruksi update otomatis ke seluruh Worker Node Joiner di kluster...")
 		s.hub.ClusterBroadcastUpdate()
 	}
+}
+
+func (s *Server) checkWSOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true // non-browser clients (agents) don't send Origin
+	}
+	return s.originAllowed(origin, r)
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func allowedSettingKey(k string) bool {
+	switch k {
+	case "language", "theme", "master_public_url", "global_timezone",
+		"default_ram_gb", "default_cpu_cores", "default_disk_gb":
+		return true
+	}
+	return false
+}
+
+func validNodeName(s string) bool {
+	if s == "" || len(s) > 64 || strings.HasPrefix(s, "-") || strings.Contains(s, "..") {
+		return false
+	}
+	// no shell/path injection, no whitespace, no userinfo tricks
+	return !strings.ContainsAny(s, ` /\:$;|&<>`+"'"+"\t\n\r"+"\""+"\x60")
 }
