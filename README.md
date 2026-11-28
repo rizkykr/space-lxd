@@ -48,7 +48,7 @@ The installer performs these steps:
 5. Configures and enables the Systemd service `lxd-manager-master` under the `space-lxd` user.
 6. Installs the interactive CLI command `space-lxd` at `/usr/local/bin/space-lxd`.
 
-After verifying the service, the installer prints the dashboard URL, installed commit, and useful paths. A fresh installation also prints the generated `admin` password. Save it when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. Build details go to a root-only log under `/var/log`; pass `sudo bash -s -- --verbose` on the receiving side of the install pipe to also see the build output as it runs. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
+The installer shows live progress in a terminal and plain status lines when redirected. After verifying the service, it prints the dashboard URL, installed commit, and useful paths. A fresh installation also prints the generated `admin` password. Save it when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. Build and startup details go to a root-only log under `/var/log`. Use `sudo bash -s -- --verbose` on the receiving side of the install pipe to see live build output. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
 
 If an Ubuntu guest reports `Temporary failure resolving`, renew its DHCP lease after updating the host bridge. Check resolution before installing packages:
 
@@ -99,12 +99,16 @@ sudo space-lxd start     # Start the Master service
 sudo space-lxd stop      # Stop the service
 sudo space-lxd restart   # Restart the service
 sudo space-lxd list      # List active LXD containers
-sudo space-lxd shell     # Connect to a container terminal (lxc exec)
-sudo space-lxd logs      # Stream realtime logs (journalctl / log file)
+sudo space-lxd shell web # Open a shell in the web instance
+sudo space-lxd create web ubuntu:lts
+sudo space-lxd logs      # Show the last 50 master log entries
+sudo space-lxd logs -f   # Follow master logs live
 sudo space-lxd rebuild   # Rebuild React UI & Go binaries
 sudo space-lxd update    # Auto-update from GitHub
 sudo space-lxd uninstall # Clean uninstall (local server or cluster-wide)
 ```
+
+The CLI service commands use systemd. For a manual development checkout, use the scripts below to run the application directly.
 
 ---
 

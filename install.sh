@@ -6,7 +6,7 @@
 set -euo pipefail
 
 COLOR_RESET="" COLOR_GREEN="" COLOR_CYAN="" COLOR_YELLOW="" COLOR_RED=""
-if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+if [[ -t 1 && ${TERM:-dumb} != dumb && -z "${NO_COLOR:-}" ]]; then
   COLOR_RESET=$'\033[0m'
   COLOR_GREEN=$'\033[1;32m'
   COLOR_CYAN=$'\033[1;36m'
@@ -26,12 +26,12 @@ step() {
 
 info()    { printf '  %s\n' "$1"; }
 success() { printf '  %sOK%s  %s\n' "$COLOR_GREEN" "$COLOR_RESET" "$1"; }
-warn()    { printf '  %sPeringatan%s  %s\n' "$COLOR_YELLOW" "$COLOR_RESET" "$1" >&2; }
-error()   { printf '  %sGagal%s  %s\n' "$COLOR_RED" "$COLOR_RESET" "$1" >&2; exit 1; }
+warn()    { printf '  %sWARN%s  %s\n' "$COLOR_YELLOW" "$COLOR_RESET" "$1" >&2; }
+error()   { printf '  %sFAIL%s  %s\n' "$COLOR_RED" "$COLOR_RESET" "$1" >&2; exit 1; }
 
 check_root() {
   if [ "$EUID" -ne 0 ]; then
-    error "Installer harus dijalankan sebagai root: sudo bash install.sh"
+    error "Run the installer as root with sudo bash install.sh."
   fi
 }
 
@@ -137,7 +137,7 @@ install_lxd() {
     fi
   fi
 
-  error "Gagal menginstall daemon LXD. Jalankan manual: 'snap install lxd' (Ubuntu 22.04+) atau 'apt-get install -y lxd lvm2' (Debian)."
+  error "Could not install LXD. Try 'snap install lxd' on Ubuntu 22.04+ or 'apt-get install -y lxd lvm2' on Debian."
 }
 
 # FIX 3: Wait for LXD daemon to be ready
@@ -190,7 +190,7 @@ ensure_lxd_storage() {
     lxc storage delete default >/dev/null 2>&1 || true
   fi
 
-  warn "ZFS/LVM tidak tersedia atau gagal; memakai storage pool dir."
+  warn "ZFS and LVM are unavailable. Using a directory storage pool."
   lxc storage create default dir
 }
 
@@ -236,7 +236,7 @@ dhcp-option=option:dns-server,$(host_dns_resolver)"
 # Report who owns port 53: it is the usual reason the bridge DNS fails.
 show_port_53_holders() {
   if command -v ss >/dev/null 2>&1; then
-    ss -ulpn 2>/dev/null | grep -E ':(53)\b' || echo "  (tidak ada listener UDP di port 53)"
+    ss -ulpn 2>/dev/null | grep -E ':(53)\b' || echo "  (no UDP listener on port 53)"
   fi
 }
 
@@ -244,7 +244,7 @@ show_port_53_holders() {
 try_lxd_network() { # $1 = label, rest = lxc network create options
   local label="$1"
   shift
-  info "Membuat managed bridge 'lxdbr0' (${label})..."
+  info "Creating managed bridge 'lxdbr0' (${label})..."
   if lxc network create lxdbr0 "$@"; then
     return 0
   fi
@@ -281,7 +281,7 @@ ensure_lxd_network() {
     return 0
   fi
 
-  warn "Bridge dengan DNS terkelola gagal. Listener di port 53 pada host ini:"
+  warn "Managed DNS failed. Host processes listening on port 53:"
   show_port_53_holders
 
   local dhcp_only="port=0
@@ -290,14 +290,14 @@ dhcp-option=option:dns-server,${resolver}"
   if try_lxd_network "auto subnet + DHCP saja (tanpa port 53)" \
       ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
       "raw.dnsmasq=${dhcp_only}"; then
-    warn "Bridge memakai DHCP saja (DNS host: ${resolver}); container memakai resolver tersebut."
+    warn "The DHCP-only bridge advertises these host DNS servers: ${resolver}"
     return 0
   fi
 
   if try_lxd_network "fixed subnet + DHCP saja (tanpa port 53)" \
       ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
       "raw.dnsmasq=${dhcp_only}"; then
-    warn "Bridge memakai DHCP saja (DNS host: ${resolver}); container memakai resolver tersebut."
+    warn "The DHCP-only bridge advertises these host DNS servers: ${resolver}"
     return 0
   fi
 
@@ -327,16 +327,16 @@ configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
 
   if ! wait_lxd_ready; then
-    error "LXD daemon tidak merespons setelah 60 detik (socket: ${LXD_SOCKET}). Periksa: journalctl -u snap.lxd.daemon (snap) atau journalctl -u lxd (deb)."
+    error "LXD did not respond within 60 seconds (socket: ${LXD_SOCKET}). Check journalctl -u snap.lxd.daemon or journalctl -u lxd."
   fi
 
   # ── 1. Storage pool (only when LXD is not initialized yet) ───────────────────
   if ! ensure_lxd_storage; then
-    error "Gagal membuat storage pool LXD. Periksa daemon LXD."
+    error "Could not create an LXD storage pool. Check the daemon logs."
   fi
 
   if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
-    error "LXD tidak memiliki storage pool. Periksa daemon LXD."
+    error "LXD has no storage pool. Check the daemon logs."
   fi
 
   # ── 2. Managed bridge with NAT + DHCP ────────────────────────────────────────
@@ -345,15 +345,15 @@ configure_lxd() {
   local bridge_ready=1
   if ! ensure_lxd_network; then
     bridge_ready=0
-    warn "Gagal membuat network 'lxdbr0'. LXD daemon tetap terinstal; perbaiki bridge lalu jalankan ulang installer."
-    warn "Cek: journalctl -u snap.lxd.daemon | tail -30 && lxc network list"
+    warn "Could not create 'lxdbr0'. Repair the bridge and rerun the installer."
+    warn "Check: journalctl -u snap.lxd.daemon | tail -30 && lxc network list"
   fi
 
   if [ "$bridge_ready" -eq 1 ]; then
     # Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)
     lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
     lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
-    refresh_bridge_dns || warn "Gagal memperbarui DNS DHCP lxdbr0."
+    refresh_bridge_dns || warn "Could not refresh DHCP DNS on lxdbr0."
   fi
 
   # ── 3. Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────
@@ -372,12 +372,12 @@ configure_lxd() {
   # ── 6. Self-check ─────────────────────────────────────────────────────────────
   if lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
     if lxc network get lxdbr0 dns.mode 2>/dev/null | grep -qx none; then
-      info "Jaringan LXD siap: lxdbr0 (NAT+DHCP, DNS host) + default profile eth0 ✓"
+      info "lxdbr0  NAT, DHCP, host DNS, and eth0 in the default profile"
     else
-      info "Jaringan LXD siap: lxdbr0 (NAT+DHCP+DNS) + default profile eth0 ✓"
+      info "lxdbr0  NAT, DHCP, managed DNS, and eth0 in the default profile"
     fi
   else
-    warn "Profile 'default' tidak memiliki eth0 di lxdbr0 — container mungkin tanpa jaringan."
+    warn "The default profile has no eth0 on lxdbr0. Containers may lack connectivity."
   fi
 }
 
@@ -385,7 +385,7 @@ check_lxd() {
   install_lxd
   configure_lxd
   LXD_SOCKET="$(detect_lxd_socket)"
-  success "LXD siap dengan socket: ${LXD_SOCKET}"
+  success "LXD socket ${LXD_SOCKET}"
 }
 
 # Node.js LTS installation
@@ -396,10 +396,10 @@ node_ready() {
 
 install_node_lts() {
   if node_ready; then
-    success "Node.js terdeteksi: $(node -v)"
+    success "Node.js found: $(node -v)"
     return
   fi
-  info "Menginstall Node.js dan npm..."
+  info "Installing Node.js and npm..."
   if command -v apt-get >/dev/null 2>&1; then
     curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - || true
     apt-get install -y nodejs || true
@@ -413,9 +413,9 @@ install_node_lts() {
     apk add nodejs npm || true
   fi
   if node_ready; then
-    success "Node.js berhasil terpasang: $(node -v)"
+    success "Node.js installed: $(node -v)"
   else
-    error "Build UI membutuhkan Node.js 20.19 atau 22.12 ke atas beserta npm."
+    error "Building the UI requires Node.js 20.19+ in the 20.x line, or Node.js 22.12+, and npm."
   fi
 }
 
@@ -423,25 +423,25 @@ install_node_lts() {
 install_golang_latest() {
   export PATH="/usr/local/go/bin:${PATH}"
   if command -v go >/dev/null 2>&1; then
-    success "Go compiler terdeteksi: $(go version)"
+    success "Go compiler found: $(go version)"
     return
   fi
-  info "Menginstall Go (Golang) rilis resmi terbaru dari go.dev..."
+  info "Installing the Go version required by this release..."
   local arch go_version
   case "$(uname -m)" in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;
-    *) error "Arsitektur Go tidak didukung: $(uname -m)" ;;
+    *) error "Unsupported Go architecture: $(uname -m)" ;;
   esac
   go_version="$(awk '$1 == "go" { print $2; exit }' "$1/go.mod")"
-  [[ "$go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error "Versi Go tidak valid di go.mod."
+  [[ "$go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error "Invalid Go version in go.mod."
   (
     go_tmp="$(mktemp -d /usr/local/.space-lxd-go.XXXXXX)"
     trap 'rm -rf -- "$go_tmp"' EXIT
     curl -fsSL --retry 3 "https://go.dev/dl/go${go_version}.linux-${arch}.tar.gz" -o "$go_tmp/go.tar.gz"
     tar -C "$go_tmp" -xzf "$go_tmp/go.tar.gz"
     "$go_tmp/go/bin/go" version >/dev/null
-    [ ! -e /usr/local/go ] || error "/usr/local/go sudah ada tetapi tidak bisa digunakan."
+    [ ! -e /usr/local/go ] || error "/usr/local/go already exists but cannot be used."
     mv -T -- "$go_tmp/go" /usr/local/go
   )
 
@@ -450,33 +450,33 @@ install_golang_latest() {
   echo 'export PATH="/usr/local/go/bin:${PATH}"' > /etc/profile.d/go.sh
   chmod +x /etc/profile.d/go.sh
 
-  success "Go berhasil terinstall: $(go version)"
+  success "Go installed: $(go version)"
 }
 
 deploy_master() (
   local unit_path="/etc/systemd/system/$MASTER_UNIT"
   local cli_path="/usr/local/bin/space-lxd"
   local credentials="" socket_group dashboard_host master_pid status dashboard_url revision build_log
-  command -v ss >/dev/null || error "Pasang iproute2 untuk memverifikasi listener dashboard."
+  command -v ss >/dev/null || error "Install iproute2 to verify the dashboard listener."
   if [ -e "$APP_DIR" ] || [ -L "$APP_DIR" ]; then
     [ ! -L "$APP_DIR" ] && [ -f "$APP_DIR/.space-lxd-managed" ] ||
-      error "$APP_DIR sudah berisi instalasi lain. Cadangkan dan migrasikan instalasi tersebut sebelum melanjutkan."
+      error "$APP_DIR contains an existing installation. Back it up and migrate it before continuing."
   elif [ -e "$unit_path" ] || [ -L "$unit_path" ]; then
-    error "$MASTER_UNIT sudah ada. Migrasikan instalasi lama sebelum melanjutkan."
+    error "$MASTER_UNIT already exists. Migrate the existing installation before continuing."
   fi
   if [ -e "$cli_path" ] || [ -L "$cli_path" ]; then
     [ "$(readlink "$cli_path" || true)" = "$APP_DIR/scripts/space-lxd-cli.sh" ] ||
-      error "$cli_path sudah digunakan oleh instalasi lain."
+      error "$cli_path belongs to another installation."
   fi
-  [ ! -L "$STATE_DIR" ] || error "$STATE_DIR harus berupa direktori lokal."
-  [ -S "$LXD_SOCKET" ] || error "Socket LXD tidak ditemukan: $LXD_SOCKET"
+  [ ! -L "$STATE_DIR" ] || error "$STATE_DIR must be a local directory."
+  [ -S "$LXD_SOCKET" ] || error "LXD socket not found: $LXD_SOCKET"
   socket_group="$(stat -c %G "$LXD_SOCKET")"
   if ! runuser -u "$SPACE_USER" -- test -w "$LXD_SOCKET"; then
-    [ "$socket_group" != root ] || error "Atur akses socket LXD melalui grup layanan LXD."
+    [ "$socket_group" != root ] || error "Grant the service user access through the LXD socket group."
     usermod -aG "$socket_group" "$SPACE_USER"
   fi
   runuser -u "$SPACE_USER" -- test -w "$LXD_SOCKET" ||
-    error "User $SPACE_USER tidak punya akses ke socket LXD."
+    error "User $SPACE_USER cannot access the LXD socket."
 
   if ! command -v git >/dev/null; then
     if command -v apt-get >/dev/null; then
@@ -493,7 +493,7 @@ deploy_master() (
     elif command -v apk >/dev/null; then
       apk add git
     else
-      error "Pasang Git untuk mengunduh kode Space LXD."
+      error "Install Git to download the Space LXD source."
     fi
   fi
   stage="$(mktemp -d /opt/.space-lxd-install.XXXXXX)"
@@ -501,20 +501,20 @@ deploy_master() (
   trap '
     rc=$?
     if [ "$rc" -ne 0 ]; then
-      if [ -n "$build_log" ]; then info "Log build  $build_log" >&2; fi
+      if [ -n "$build_log" ]; then info "Install log  $build_log" >&2; fi
       if [ -n "$credentials" ]; then
-        printf "\nAkun admin awal sudah dibuat. Simpan password ini.\n%s\n" "$credentials" >&2
+        printf "\nThe initial admin was created. Save this password.\n%s\n" "$credentials" >&2
       fi
       if [ -d "$stage/previous" ]; then
         if { [ ! -e "$APP_DIR" ] || mv -T -- "$APP_DIR" "$stage/failed"; } &&
           mv -T -- "$stage/previous" "$APP_DIR"; then
           if systemctl restart "$MASTER_UNIT"; then
-            info "Versi aplikasi sebelumnya dipulihkan." >&2
+            info "Restored the previous application version." >&2
           else
-            warn "Versi sebelumnya dipulihkan, tetapi service gagal dijalankan."
+            warn "Restored the previous version. The master service could not be restarted."
           fi
         else
-          warn "Aplikasi sebelumnya tersimpan di $stage/previous"
+          warn "The previous application is stored at $stage/previous"
           exit "$rc"
         fi
       fi
@@ -522,33 +522,34 @@ deploy_master() (
     rm -rf -- "$stage"
   ' EXIT
   build_log="$(mktemp /var/log/space-lxd-install.XXXXXX)"
-  info "Log build  $build_log"
+  info "Install log  $build_log"
   git clone --quiet --depth 1 --branch main https://github.com/rizkykr/space-lxd.git "$stage/app" >>"$build_log" 2>&1 ||
-    error "Gagal mengambil source Space LXD dari GitHub."
+    error "Could not fetch the Space LXD source from GitHub."
   revision="$(git -C "$stage/app" rev-parse --short HEAD)"
   info "Commit     $revision"
   install_node_lts >>"$build_log" 2>&1
   install_golang_latest "$stage/app" >>"$build_log" 2>&1
-  info "Membangun UI serta biner master dan agent..."
+  source "$stage/app/scripts/lib/terminal.sh"
   if [ "$verbose" -eq 1 ]; then
+    info "Building the UI and binaries..."
     CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" 2>&1 | tee -a "$build_log" ||
-      error "Build gagal."
+      error "Build failed."
   else
-    CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" >>"$build_log" 2>&1 ||
-      error "Build gagal."
+    run_progress "Building the UI and binaries" "$build_log" env CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" ||
+      error "See the build log for details."
   fi
   test -x "$stage/app/bin/lxd-manager-master" &&
     test -x "$stage/app/bin/lxd-manager-agent" &&
-    test -s "$stage/app/web/dist/index.html" || error "Build tidak menghasilkan biner dan UI yang diperlukan."
+    test -s "$stage/app/web/dist/index.html" || error "The build did not produce the required binaries and UI."
   chmod 0755 "$stage/app/scripts/space-lxd-cli.sh"
   chmod 0755 "$stage"
   printf '\n/.space-lxd-managed\n' >> "$stage/app/.git/info/exclude"
   touch "$stage/app/.space-lxd-managed"
 
-  step 4 "Pasang aplikasi dan konfigurasi login"
+  step 4 "Deploy the application and configure login"
   install -d -m 0750 -o "$SPACE_USER" -g "$SPACE_USER" "$STATE_DIR"
   credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")" ||
-    error "Inisialisasi akun admin gagal."
+    error "Could not initialize the admin account."
 
   if [ -d "$APP_DIR" ]; then
     mv -T -- "$APP_DIR" "$stage/previous"
@@ -583,40 +584,47 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-  step 5 "Verifikasi layanan dashboard"
-  systemctl daemon-reload && systemctl enable --quiet "$MASTER_UNIT" && systemctl restart "$MASTER_UNIT" ||
-    error "Service master gagal dijalankan. Periksa: journalctl -u $MASTER_UNIT -n 50"
-  for _ in {1..30}; do
-    master_pid="$(systemctl show --property=MainPID --value "$MASTER_UNIT")"
-    if systemctl is-active --quiet "$MASTER_UNIT" &&
-      [[ "$master_pid" =~ ^[1-9][0-9]*$ ]] &&
-      [[ "$(ss -H -ltnp 'sport = :9090')" == *"pid=$master_pid,"* ]] &&
-      status="$(curl -fsS --max-time 2 http://127.0.0.1:9090/api/auth/status 2>/dev/null)" &&
-      [[ "$status" == *'"setup_completed":true'* ]]; then
-      dashboard_url="$(sed -n 's/.*"master_public":"\([^"]*\)".*/\1/p' <<< "$status")"
-      printf '\n%sSpace LXD siap%s\n' "$COLOR_GREEN" "$COLOR_RESET"
-      printf '  %-12s %s\n' Dashboard "${dashboard_url:-http://$dashboard_host:9090}" \
-        Master "Aktif · $MASTER_UNIT" Commit "$revision" Aplikasi "$APP_DIR" \
-        Database "$STATE_DIR/lxd-manager.db" 'Log build' "$build_log"
-      if [ -n "$credentials" ]; then
-        printf '\nSimpan password admin awal\n%s\n' "$credentials"
-      else
-        printf '\nLogin  Gunakan akun dashboard yang sudah ada.\n'
+  step 5 "Verify the dashboard service"
+  verify_dashboard() {
+    systemctl daemon-reload && systemctl enable --quiet "$MASTER_UNIT" && systemctl restart "$MASTER_UNIT" ||
+      return 1
+    for _ in {1..30}; do
+      master_pid="$(systemctl show --property=MainPID --value "$MASTER_UNIT")" || return 1
+      if systemctl is-active --quiet "$MASTER_UNIT" &&
+        [[ "$master_pid" =~ ^[1-9][0-9]*$ ]] &&
+        [[ "$(ss -H -ltnp 'sport = :9090')" == *"pid=$master_pid,"* ]] &&
+        status="$(curl -fsS --max-time 2 http://127.0.0.1:9090/api/auth/status 2>/dev/null)" &&
+        [[ "$status" == *'"setup_completed":true'* ]]; then
+        printf '%s\n' "$status" > "$stage/dashboard-status"
+        return
       fi
-      printf '\nPerintah  space-lxd info · space-lxd help · space-lxd logs\n'
-      return
-    fi
-    sleep 1
-  done
-  error "Dashboard belum siap di port 9090. Periksa: journalctl -u $MASTER_UNIT -n 50"
+      sleep 1
+    done
+    return 1
+  }
+
+  run_progress "Starting the master and checking its API" "$build_log" verify_dashboard ||
+    error "The dashboard did not become ready on port 9090. Check: journalctl -u $MASTER_UNIT -n 50"
+
+  dashboard_url="$(sed -n 's/.*"master_public":"\([^"]*\)".*/\1/p' "$stage/dashboard-status")"
+  printf '\n%sSpace LXD / Ready%s\n' "$COLOR_GREEN" "$COLOR_RESET"
+  printf '  %-12s %s\n' Dashboard "${dashboard_url:-http://$dashboard_host:9090}" \
+    Master "Active / $MASTER_UNIT" Commit "$revision" Application "$APP_DIR" \
+    Database "$STATE_DIR/lxd-manager.db" 'Install log' "$build_log"
+  if [ -n "$credentials" ]; then
+    printf '\nInitial admin credentials. Save this password.\n%s\n' "$credentials"
+  else
+    printf '\nLogin  Use your existing dashboard account.\n'
+  fi
+  printf '\nCommands  space-lxd info | space-lxd help | space-lxd logs\n'
 )
 
 # Service user setup
 setup_service_user() {
-  info "Menyiapkan dedicated service user '${SPACE_USER}'..."
+  info "Preparing service account '${SPACE_USER}'..."
 
   if id "${SPACE_USER}" &>/dev/null; then
-    success "User '${SPACE_USER}' sudah ada."
+    success "User '${SPACE_USER}' already exists."
   else
     useradd --system \
             --home-dir "${SPACE_HOME}" \
@@ -624,11 +632,11 @@ setup_service_user() {
             --shell /bin/bash \
             --comment "Space LXD Dashboard Service User" \
             "${SPACE_USER}"
-    success "User '${SPACE_USER}' berhasil dibuat."
+    success "User '${SPACE_USER}' created."
   fi
 
   SPACE_HOME="$(getent passwd "$SPACE_USER" | cut -d: -f6)"
-  [ -d "$SPACE_HOME" ] || error "Home user $SPACE_USER tidak ditemukan."
+  [ -d "$SPACE_HOME" ] || error "Home directory for $SPACE_USER was not found."
   local ssh_key="$SPACE_HOME/.ssh/id_ed25519"
   runuser -u "$SPACE_USER" -- bash -euc '
     umask 077
@@ -652,7 +660,7 @@ SSH_PUBKEY="${ssh_key}.pub"
 EOF
   chmod 600 /etc/lxd-manager/service-user.env
 
-  success "Konfigurasi service user tersimpan di /etc/lxd-manager/service-user.env"
+  success "Service account configuration saved to /etc/lxd-manager/service-user.env"
 }
 
 # Main execution
@@ -661,28 +669,28 @@ main() {
   case "${1:-}" in
     "") ;;
     --verbose) verbose=1 ;;
-    --help|-h) printf 'Penggunaan: sudo bash install.sh [--verbose]\n'; return ;;
-    *) error "Opsi tidak dikenal: $1. Jalankan dengan --help." ;;
+    --help|-h) printf 'Usage: sudo bash install.sh [--verbose]\n'; return ;;
+    *) error "Unknown option: $1. Run with --help." ;;
   esac
-  [ "$#" -le 1 ] || error "Gunakan satu opsi: --verbose atau --help."
+  [ "$#" -le 1 ] || error "Use one option: --verbose or --help."
 
   printf 'Space LXD Dashboard\n'
-  step 1 "Periksa host dan siapkan akun layanan"
+  step 1 "Check the host and prepare the service account"
   detect_os
   check_root
   umask 022
   export PATH="/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
   command -v systemctl >/dev/null && [ -d /run/systemd/system ] ||
-    error "Installer dashboard membutuhkan systemd yang sedang berjalan."
+    error "The installer requires a running systemd instance."
   exec 9>/run/lock/space-lxd-install.lock
-  flock -n 9 || error "Installer Space LXD lain sedang berjalan."
+  flock -n 9 || error "Another Space LXD installation is in progress."
 
   setup_service_user
 
-  step 2 "Siapkan jaringan dan penyimpanan LXD"
+  step 2 "Prepare LXD networking and storage"
   check_lxd
 
-  step 3 "Ambil source dan bangun aplikasi"
+  step 3 "Fetch and build the application"
   deploy_master
 }
 

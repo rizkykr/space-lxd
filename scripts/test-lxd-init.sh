@@ -162,7 +162,7 @@ check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "dns.mode=none was used" "$(grep -q 'dns.mode=none' "$LOG" && echo 0 || echo 1)"
 check "dnsmasq DNS listener was disabled (port=0)" "$(grep -q 'raw.dnsmasq=port=0' "$LOG" && echo 0 || echo 1)"
 check "DHCP still advertises a resolver" "$(grep -q 'dhcp-option=option:dns-server' "$LOG" && echo 0 || echo 1)"
-check "the user is warned" "$(echo "$OUT" | grep -q 'DNS host' && echo 0 || echo 1)"
+check "the user is warned" "$(echo "$OUT" | grep -q 'host DNS servers' && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: rerun refreshes an old DNS resolver on the DHCP-only bridge =="

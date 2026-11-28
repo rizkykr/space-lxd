@@ -36,7 +36,7 @@ elif command -v podman >/dev/null 2>&1; then
 elif command -v docker >/dev/null 2>&1; then
   USE_CONTAINER_GO="docker"
 else
-  echo "❌ Error: Golang (go) tidak ditemukan di sistem (/usr/local/go/bin/go)!"
+  echo "Error: Go was not found."
   exit 1
 fi
 
@@ -51,9 +51,9 @@ if [ -f "web/package.json" ]; then
     )
     echo "✅ React UI build completed!"
   elif [ -d "web/dist" ]; then
-    echo "ℹ️ Node.js/npm tidak ditemukan, menggunakan dist React UI yang ada."
+    echo "Node.js or npm is unavailable. Using the existing React build."
   else
-    echo "❌ Error: Node.js/npm tidak ditemukan dan folder web/dist belum ada!"
+    echo "Error: Node.js or npm is unavailable and web/dist does not exist."
     exit 1
   fi
 fi
@@ -63,7 +63,7 @@ echo "🔨 Building Space LXD Multi-Node Binaries..."
 mkdir -p bin
 
 if [ -n "$USE_CONTAINER_GO" ]; then
-  echo "ℹ️ Mengompilasi biner Go menggunakan ${USE_CONTAINER_GO} container..."
+  echo "Building Go binaries in a ${USE_CONTAINER_GO} container..."
   $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.27-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
 else
   echo "1/2 Building Master Control Plane binary (bin/lxd-manager-master)..."
