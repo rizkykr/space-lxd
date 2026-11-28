@@ -6,13 +6,14 @@ import {
   Sparkles, Check, X, Loader2, CheckCircle2, ArrowLeft, ArrowRight,
   Server, Cpu, HardDrive, Layers, Key, ShieldCheck, Box, Rocket, Settings2, Network, Gauge
 } from 'lucide-react';
+import { getImageVersions } from '../../utils/imageVersions';
 import { useI18n } from '../../i18n';
 
 export function CreateLXDModal({ nodes, onClose, addToast }) {
   const navigate = useNavigate();
   const { t } = useI18n();
   const [step, setStep] = useState(1);
-  const [customImage, setCustomImage] = useState(false);
+  const [distribution, setDistribution] = useState('ubuntu');
   const { data: catalog, isPending: loadingCatalog, isError: catalogError } = useQuery({
     queryKey: ['image-catalog'],
     queryFn: async ({ signal }) => {
@@ -167,7 +168,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
             name: form.name,
             node_id: form.node_id,
             node_name: targetNodeName,
-            image: form.image,
+            image: imageLabel,
             ram_gb: form.ram_gb,
             cpu_cores: form.cpu_cores,
             disk_gb: form.disk_gb,
@@ -197,10 +198,30 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
     setStep(Math.min(6, step + 1));
   };
 
-  const imageAliases = (catalog?.images ?? [])
-    .filter(image => image.type === form.type && image.alias !== 'ubuntu:lts')
-    .map(image => image.alias)
-    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const distributions = getImageVersions(catalog?.images ?? [], form.type);
+  const selectedDistribution = distributions.find(item => item.id === distribution);
+  const versionLabel = (version) => {
+    if (version === 'lts') return t('wizard.latestUbuntuLTS');
+    if (version === 'rolling' || version === 'current') return t('wizard.rollingRelease');
+    if (version === 'edge') return 'Edge';
+    if (version === 'tumbleweed') return 'Tumbleweed';
+    return distribution === 'ubuntu' ? `${version} LTS` : version;
+  };
+  const selectedVersion = selectedDistribution?.versions.find(item => item.alias === form.image);
+  const imageLabel = selectedVersion ? `${selectedDistribution.name} · ${versionLabel(selectedVersion.version)}` : form.image;
+
+  const changeType = (type) => {
+    if (type === form.type) return;
+    const nextDistribution = getImageVersions(catalog?.images ?? [], type).find(item => item.id === distribution);
+    if (distribution !== 'custom' && !nextDistribution) setDistribution('ubuntu');
+    setForm(prev => ({
+      ...prev,
+      type,
+      image: distribution === 'custom' || nextDistribution?.versions.some(item => item.alias === prev.image)
+        ? prev.image
+        : nextDistribution?.versions[0].alias ?? 'ubuntu:lts',
+    }));
+  };
 
   const appTemplates = [
     { id: 'none', title: t('tpl.clean'), icon: '📦', desc: t('tpl.cleanDesc') },
@@ -473,8 +494,8 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                         <div
                           key={item.id}
                           role="button" tabIndex={0} aria-pressed={form.type === item.id} aria-label={item.title}
-                          onClick={() => setForm({ ...form, type: item.id, image: customImage ? form.image : 'ubuntu:lts' })}
-                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, type: item.id, image: customImage ? form.image : 'ubuntu:lts' }); } }}
+                          onClick={() => changeType(item.id)}
+                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); changeType(item.id); } }}
                           className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                             form.type === item.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                           }`}
@@ -492,26 +513,39 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
                   <div className="space-y-3">
                     <SectionLabel icon={<Rocket className="size-4 text-primary" />}>{t('wizard.os')}</SectionLabel>
-                    <label className="block space-y-2">
-                      <span>{t('wizard.osVersion')}</span>
-                      <Select
-                        value={customImage ? '__custom__' : form.image}
-                        onChange={(event) => {
-                          const alias = event.target.value;
-                          setCustomImage(alias === '__custom__');
-                          setForm({ ...form, image: alias === '__custom__' ? '' : alias });
-                        }}
-                      >
-                        <option value="ubuntu:lts">{t('wizard.latestUbuntuLTS')}</option>
-                        {imageAliases.map(alias => <option key={alias} value={alias}>{alias}</option>)}
-                        <option value="__custom__">{t('wizard.osCustom')}</option>
-                      </Select>
-                    </label>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block space-y-2">
+                        <span>{t('wizard.distribution')}</span>
+                        <Select value={distribution} onChange={(event) => {
+                          const id = event.target.value;
+                          const image = distributions.find(item => item.id === id)?.versions[0].alias ?? '';
+                          setDistribution(id);
+                          setForm(prev => ({ ...prev, image }));
+                        }}>
+                          {distributions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                          <option value="custom">{t('wizard.osCustom')}</option>
+                        </Select>
+                      </label>
+                      {distribution !== 'custom' && (
+                        <label className="block space-y-2">
+                          <span>{t('wizard.osVersion')}</span>
+                          <Select value={selectedVersion?.alias ?? ''} onChange={(event) => {
+                            const image = event.target.value;
+                            setForm(prev => ({ ...prev, image }));
+                          }}>
+                            {!selectedVersion && <option value="" disabled>{t('wizard.imageRequired')}</option>}
+                            {selectedDistribution?.versions.map(item => (
+                              <option key={item.alias} value={item.alias}>{versionLabel(item.version)}</option>
+                            ))}
+                          </Select>
+                        </label>
+                      )}
+                    </div>
                     {loadingCatalog && <p role="status" className="text-muted-foreground">{t('wizard.imageLoading')}</p>}
                     {(catalogError || !!catalog?.unavailable_remotes?.length) && (
                       <p role="status" className="text-foreground">{t('wizard.imageUnavailable')}</p>
                     )}
-                    {customImage && (
+                    {distribution === 'custom' && (
                       <label className="block space-y-2">
                         <span>{t('wizard.osCustomHint')}</span>
                         <Input
@@ -779,7 +813,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.osLabel')}</span>
-                      <span className="text-foreground">{form.image}</span>
+                      <span className="text-foreground">{imageLabel}</span>
                     </div>
                     <div className="flex justify-between border-b border-border/50 py-2">
                       <span className="text-muted-foreground">{t('wizard.instanceTypeLabel')}</span>
