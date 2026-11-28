@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import {  } from '@tanstack/react-router';
 import { Card, Button, Badge, Input, Textarea } from '../components/ui/primitives';
 import { Key, Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';

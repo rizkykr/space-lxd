@@ -1,6 +1,7 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@config "../tailwind.config.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -13,7 +14,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222.2 84% 4.9%;
 
-    --primary: 199 89% 48%;
+    --primary: 208 96% 32%;
     --primary-foreground: 210 40% 98%;
 
     --secondary: 210 40% 94%;
@@ -25,16 +26,17 @@
     --accent: 210 40% 94%;
     --accent-foreground: 222.2 47.4% 11.2%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 72.2% 50.6%;
     --destructive-foreground: 210 40% 98%;
 
     --border: 214.3 31.8% 90%;
-    --input: 214.3 31.8% 90%;
-    --ring: 199 89% 48%;
+    --input: 214 32% 60%;
+    --ring: 208 96% 32%;
     --radius: 0.5rem;
   }
 
   .dark {
+    --input: 217.9 10.6% 45%;
     --background: 224 71.4% 4.1%;
     --foreground: 210 20% 98%;
 
@@ -44,7 +46,7 @@
     --popover: 224 71.4% 6.9%;
     --popover-foreground: 210 20% 98%;
 
-    --primary: 199 89% 48%;
+    --primary: 208 96% 32%;
     --primary-foreground: 210 20% 98%;
 
     --secondary: 215 27.9% 16.9%;
@@ -61,7 +63,7 @@
 
     --border: 215 27.9% 16.9%;
     --input: 215 27.9% 16.9%;
-    --ring: 199 89% 48%;
+    --ring: 208 96% 32%;
   }
 
   body {
@@ -140,4 +142,35 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground));
+}
+
+
+/* a11y + interaction base (R-32/R-39) */
+@layer base {
+  button:not(:disabled), [role="button"], a[href], summary { cursor: pointer; }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+  button { min-height: 44px; min-width: 44px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid hsl(var(--ring)); outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-pulse, .animate-spin, .animate-fade-in, .animate-slide-up, .animate-slide-right { animation: none !important; }
+}
+
+@media (prefers-contrast: more) {
+  :root, .dark {
+    --border: 214 32% 40%;
+    --input: 214 32% 45%;
+    --muted-foreground: 215 16% 30%;
+    --ring: 208 96% 28%;
+  }
+  button, a, input, select, textarea { border-width: 1px; }
 }

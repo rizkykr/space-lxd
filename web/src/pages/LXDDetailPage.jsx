@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import { useParams, useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input, Select } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
@@ -90,7 +91,7 @@ export function LXDDetailPage() {
       if (res.ok) {
         addToast('success', t('detail.actionSuccess', { action, name: lxdName }));
         if (action === 'delete') {
-          navigate(`/nodes/${nodeId}`);
+          navigate({ to: `/nodes/${nodeId}` });
         }
       } else {
         addToast('error', await res.text());
@@ -257,7 +258,7 @@ export function LXDDetailPage() {
     return (
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground font-mono">{t('detail.notFound', { name: lxdName })}</p>
-        <Button variant="outline" size="sm" onClick={() => navigate(`/nodes/${nodeId}`)}>{t('detail.breadcrumbNodes')}</Button>
+        <Button variant="outline" size="sm" onClick={() => navigate({ to: `/nodes/${nodeId}` })}>{t('detail.breadcrumbNodes')}</Button>
       </div>
     );
   }
@@ -268,13 +269,13 @@ export function LXDDetailPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
-            <span className="cursor-pointer hover:underline text-primary" onClick={() => navigate('/nodes')}>
+            <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
               {t('detail.breadcrumbNodes')}
-            </span>
+            </button>
             <ChevronRight className="size-3" />
-            <span className="cursor-pointer hover:underline text-primary" onClick={() => navigate(`/nodes/${nodeId}`)}>
+            <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: `/nodes/${nodeId}` })}>
               {targetNode?.name || nodeId}
-            </span>
+            </button>
             <ChevronRight className="size-3" />
             <span className="text-foreground font-semibold">{lxdName}</span>
           </div>

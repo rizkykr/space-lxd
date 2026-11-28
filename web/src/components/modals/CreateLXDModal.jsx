@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Fragment } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input, Select } from '../ui/primitives';
 import {
   Sparkles, Check, X, Loader2, CheckCircle2, ArrowLeft, ArrowRight,
@@ -241,8 +241,15 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
     </label>
   );
 
+  // Escape closes (not while deploying)
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !isDeploying) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isDeploying, onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+    <div className="fixed inset-0 z-50 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label={t('wizard.title')}>
       {/* DEPLOYING OVERLAY */}
       {isDeploying && (
         <div className="absolute inset-0 z-40 bg-background/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 font-sans animate-fade-in">
@@ -321,7 +328,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                 size="lg"
                 onClick={() => {
                   onClose();
-                  navigate(`/lxds/${createdSuccessData.node_id}/${createdSuccessData.name}`);
+                  navigate({ to: `/lxds/${createdSuccessData.node_id}/${createdSuccessData.name}` });
                 }}
               >
                 <Layers className="size-4 mr-1.5" />
@@ -347,7 +354,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                 <p className="text-[11px] font-mono text-muted-foreground leading-tight">{stepTitles[step]}</p>
               </div>
             </div>
-            <Button variant="ghost" size="icon" onClick={onClose} disabled={isDeploying} className="text-muted-foreground hover:text-foreground">
+            <Button variant="ghost" size="icon" onClick={onClose} disabled={isDeploying} aria-label="Close" className="text-muted-foreground hover:text-foreground">
               <X className="size-5" />
             </Button>
           </header>
@@ -399,7 +406,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                         return (
                           <div
                             key={n.id}
+                            role="button" tabIndex={0} aria-pressed={isSelected} aria-label={`Select node ${n.name}`}
                             onClick={() => setForm({ ...form, node_id: n.id })}
+                            onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, node_id: n.id }); } }}
                             className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                               isSelected ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                             }`}
@@ -451,7 +460,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                       ].map(item => (
                         <div
                           key={item.id}
+                          role="button" tabIndex={0} aria-pressed={form.type === item.id} aria-label={item.title}
                           onClick={() => setForm({ ...form, type: item.id })}
+                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, type: item.id }); } }}
                           className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                             form.type === item.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                           }`}
@@ -473,7 +484,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                       {imagesList.map((img) => (
                         <div
                           key={img.id}
+                          role="button" tabIndex={0} aria-pressed={form.image === img.id} aria-label={img.title}
                           onClick={() => setForm({ ...form, image: img.id })}
+                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, image: img.id }); } }}
                           className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                             form.image === img.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                           }`}
@@ -494,7 +507,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
                       {/* Custom image */}
                       <div className={`p-4 rounded-2xl border transition space-y-3 ${!imagesList.some(i => i.id === form.image) ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border bg-background'}`}>
-                        <div className="flex items-center justify-between cursor-pointer" onClick={() => setForm({ ...form, image: 'images:rockylinux/9' })}>
+                        <div className="flex items-center justify-between cursor-pointer" role="button" tabIndex={0} aria-label="Custom image" onClick={() => setForm({ ...form, image: 'images:rockylinux/9' })} onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, image: 'images:rockylinux/9' }); } }}>
                           <div className="flex items-center gap-3">
                             <div className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">✨</div>
                             <div>
@@ -696,7 +709,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
                   <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
                     <div
+                      role="button" tabIndex={0} aria-pressed={form.ssh_key === ''} aria-label="No SSH key"
                       onClick={() => setForm({ ...form, ssh_key: '' })}
+                      onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, ssh_key: '' }); } }}
                       className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                         form.ssh_key === '' ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                       }`}
@@ -708,7 +723,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     {sshKeys.map(k => (
                       <div
                         key={k.id}
+                        role="button" tabIndex={0} aria-pressed={form.ssh_key === k.public_key} aria-label={`Use SSH key ${k.name}`}
                         onClick={() => setForm({ ...form, ssh_key: k.public_key })}
+                        onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, ssh_key: k.public_key }); } }}
                         className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                           form.ssh_key === k.public_key ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                         }`}
@@ -738,7 +755,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     {appTemplates.map(tpl => (
                       <div
                         key={tpl.id}
+                        role="button" tabIndex={0} aria-pressed={form.template_preset === tpl.id} aria-label={tpl.title}
                         onClick={() => setForm({ ...form, template_preset: tpl.id })}
+                        onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, template_preset: tpl.id }); } }}
                         className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                           form.template_preset === tpl.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                         }`}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet } from '@tanstack/react-router';
+import { OutletContext } from '../../utils/outletContext';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 import { AddNodeModal } from '../modals/AddNodeModal';
@@ -33,6 +34,13 @@ export function ProtectedLayout({ user, onLogout }) {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, 4000);
   };
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e) => { if (e.key === 'Escape') setMobileNavOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen]);
 
   // Realtime cluster state: pushed exclusively over the dashboard WebSocket
   // (no HTTP polling / manual refresh).
@@ -91,6 +99,7 @@ export function ProtectedLayout({ user, onLogout }) {
         <div className="fixed inset-0 z-50 md:hidden flex animate-fade-in">
           {/* Backdrop Blur Overlay */}
           <div
+            aria-hidden="true"
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
             onClick={() => setMobileNavOpen(false)}
           />
@@ -116,27 +125,30 @@ export function ProtectedLayout({ user, onLogout }) {
           onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          <Outlet
-            context={{
+        <main id="main" className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+          <OutletContext.Provider
+            value={{
               nodes,
               addToast,
               onOpenAddNode: handleOpenAddNode,
               onOpenCreateLXD: () => setShowCreateLXDModal(true)
             }}
-          />
+          >
+            <Outlet />
+          </OutletContext.Provider>
         </main>
       </div>
 
       {/* Floating Toast Notification Stack */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0">
+      <div aria-live="polite" aria-atomic="false" className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0">
         {toasts.map(toast => (
           <div
             key={toast.id}
+            role="alert"
             className={`pointer-events-auto p-3.5 rounded-lg border shadow-lg flex items-center gap-3 font-mono text-xs animate-slide-up ${
               toast.type === 'error'
                 ? 'bg-destructive/90 text-destructive-foreground border-destructive/50'
-                : 'bg-emerald-500/90 text-white border-emerald-400/50'
+                : 'bg-emerald-600/90 text-white border-emerald-400/50'
             }`}
           >
             {toast.type === 'error' ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}

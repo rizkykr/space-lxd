@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from '@tanstack/react-router';
 import { Button, Badge } from '../ui/primitives';
 import {
   LogOut, ArrowUpCircle, CheckCircle2, Loader2, X,
@@ -136,7 +136,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
             className="md:hidden p-2 rounded-lg border border-border text-foreground hover:bg-accent transition-colors shrink-0"
             aria-label="Toggle navigation drawer"
           >
-            <Menu className="size-4" />
+            <Menu className="size-4" aria-hidden="true" />
           </button>
 
           <div className="flex items-center gap-2 truncate">

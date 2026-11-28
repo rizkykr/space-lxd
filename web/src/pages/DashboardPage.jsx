@@ -1,5 +1,6 @@
 import React from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { Server, Layers, Cpu, HardDrive, Plus, LineChart } from 'lucide-react';
@@ -122,7 +123,7 @@ export function DashboardPage() {
               </h2>
               <p className="text-xs text-muted-foreground">{t('dash.telemetrySub')}</p>
             </div>
-            <Button size="sm" variant="outline" onClick={() => navigate('/monitoring')}>
+            <Button size="sm" variant="outline" onClick={() => navigate({ to: '/monitoring' })}>
               <span>{t('dash.openTelemetry')}</span>
             </Button>
           </div>
@@ -133,14 +134,14 @@ export function DashboardPage() {
         <Card className="p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="text-sm font-bold text-foreground">{t('dash.activeServers')}</h2>
-            <Button size="sm" variant="ghost" onClick={() => navigate('/nodes')}>{t('dash.viewAll')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => navigate({ to: '/nodes' })}>{t('dash.viewAll')}</Button>
           </div>
 
           <div className="space-y-3 font-mono text-xs">
             {nodes.map(n => (
               <div
                 key={n.id}
-                onClick={() => navigate(`/nodes/${n.id}`)}
+                onClick={() => navigate({ to: `/nodes/${n.id}` })}
                 className="p-3 bg-background border border-border rounded-lg hover:border-primary/50 transition cursor-pointer flex items-center justify-between"
               >
                 <div>

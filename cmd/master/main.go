@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/gorilla/websocket"
 
 	"lxd-manager-dashboard/pkg/auth"
@@ -192,25 +194,33 @@ func main() {
 
 	handler := srv.securityHeadersMiddleware(srv.corsMiddleware(srv.gzipMiddleware(auth.JWTMiddleware(srv.cfg.JWTSecret, srv.maxBodyMiddleware(mux), srv.tokenRevoked))))
 
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second, // streaming + hijacked WS reset below
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    1 << 20,
-	}
+	// Fiber (fasthttp) web framework; keep existing net/http handlers via adaptor.
+	app := fiber.New(fiber.Config{ServerHeader: "space-lxd"})
+	srv.fiberServerReadTimeout(app)
+
+	app.All("/*", adaptor.HTTPHandler(handler))
+
 	if srv.cfg.TLSCertFile != "" && srv.cfg.TLSKeyFile != "" {
 		log.Printf("🔒 TLS enabled")
-		if err := server.ServeTLS(listener, srv.cfg.TLSCertFile, srv.cfg.TLSKeyFile); err != nil {
+		if err := app.Listener(listener, fiber.ListenConfig{CertFile: srv.cfg.TLSCertFile, CertKeyFile: srv.cfg.TLSKeyFile}); err != nil {
 			log.Fatalf("❌ HTTP Server stopped: %v", err)
 		}
 		return
 	}
 	log.Printf("⚠️  Serving plain HTTP. Put a TLS reverse proxy in front, or set TLS_CERT_FILE/TLS_KEY_FILE, in production.")
-	if err := server.Serve(listener); err != nil {
+	if err := app.Listener(listener); err != nil {
 		log.Fatalf("❌ HTTP Server stopped: %v", err)
 	}
+}
+
+func (s *Server) fiberServerReadTimeout(app *fiber.App) {
+	app.Server().ReadTimeout = 30 * time.Second
+	app.Server().WriteTimeout = 60 * time.Second
+	app.Server().IdleTimeout = 120 * time.Second
+	app.Server().MaxRequestBodySize = 4 << 20
+	app.Server().ReadBufferSize = 16 * 1024
+	app.Server().WriteBufferSize = 16 * 1024
+	app.Server().DisableHeaderNamesNormalizing = false
 }
 
 type gzipResponseWriter struct {
@@ -302,7 +312,7 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'")
 		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 		if r.TLS != nil {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

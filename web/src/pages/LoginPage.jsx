@@ -1,37 +1,29 @@
 import React, { useState } from 'react';
+import { useForm } from '@tanstack/react-form';
 import { Card, Button, Input } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
 import { AlertCircle, Loader2 } from 'lucide-react';
 
 export function LoginPage({ onLoginSuccess }) {
   const { t } = useI18n();
-  const [form, setForm] = useState({ username: '', password: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        onLoginSuccess(data.token, data.user);
-      } else {
-        const errText = await res.text();
-        setError(errText || t('auth.login.incorrect'));
-      }
-    } catch (e) {
-      setError(t('auth.login.errConn', { msg: e.message }));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const form = useForm({
+    defaultValues: { username: '', password: '' },
+    onSubmit: async ({ value }) => {
+      setError('');
+      setLoading(true);
+      try {
+        const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+        if (res.ok) { const data = await res.json(); onLoginSuccess(data.token, data.user); }
+        else { const errText = await res.text(); setError(errText || t('auth.login.incorrect')); }
+      } catch (e) { setError(t('auth.login.errConn', { msg: e.message })); }
+      finally { setLoading(false); }
+    },
+  });
+
+  const handleSubmit = (e) => { e.preventDefault(); form.handleSubmit(); };
 
   return (
     <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
@@ -62,8 +54,8 @@ export function LoginPage({ onLoginSuccess }) {
             </label>
             <Input
               type="text"
-              value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
+              value={form.state.values.username}
+              onChange={(e) => form.setFieldValue('username', e.target.value)}
               placeholder="admin"
               required
             />
@@ -74,8 +66,8 @@ export function LoginPage({ onLoginSuccess }) {
             </label>
             <Input
               type="password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              value={form.state.values.password}
+              onChange={(e) => form.setFieldValue('password', e.target.value)}
               placeholder="••••••••"
               required
             />

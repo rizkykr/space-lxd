@@ -70,7 +70,7 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
             <Server className="size-5 text-primary" />
             <span>{t('addnode.title')}</span>
           </h3>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="size-5" /></Button>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X className="size-5" aria-hidden="true" /></Button>
         </div>
 
         {detectedNode ? (

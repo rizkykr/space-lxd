@@ -1,21 +1,41 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { createColumnHelper, useTable, flexRender } from '@tanstack/react-table';
+import { createCoreRowModel, createFilteredRowModel } from '@tanstack/table-core';
 import { Card, Badge, Select } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
 
 export function AuditLogsPage() {
   const { t } = useI18n();
-  const [logs, setLogs] = useState([]);
   const [filterAction, setFilterAction] = useState('ALL');
 
-  useEffect(() => {
-    fetch('/api/logs')
-      .then(r => r.json())
-      .then(data => Array.isArray(data) && setLogs(data))
-      .catch(console.error);
-  }, []);
+  const { data: logs = [] } = useQuery({
+    queryKey: ['audit-logs'],
+    queryFn: () => fetch('/api/logs').then(r => r.json()).then(d => (Array.isArray(d) ? d : [])),
+    staleTime: 10_000,
+  });
 
   const uniqueActions = ['ALL', ...Array.from(new Set(logs.map(l => l.action)))];
-  const filteredLogs = filterAction === 'ALL' ? logs : logs.filter(l => l.action === filterAction);
+
+  const columnHelper = createColumnHelper();
+  const columns = [
+    columnHelper.accessor('id', { header: t('logs.id') }),
+    columnHelper.accessor('action', { header: t('logs.action') }),
+    columnHelper.accessor('target', { header: t('logs.target') }),
+    columnHelper.accessor('detail', { header: t('logs.detail'), cell: i => i.getValue() || '' }),
+    columnHelper.accessor('created_at', { header: t('logs.timestamp'), cell: i => { const v=i.getValue(); return v ? new Date(v).toLocaleString() : '—'; } }),
+  ];
+
+  const table = useTable({
+    data: logs,
+    columns,
+    getCoreRowModel: createCoreRowModel(),
+    getFilteredRowModel: createFilteredRowModel(),
+    state: { columnFilters: filterAction === 'ALL' ? [] : [{ id: 'action', value: filterAction }] },
+    onColumnFiltersChange: () => {},
+  });
+
+  const rows = table.getRowModel().rows;
 
   return (
     <div className="space-y-6">
@@ -53,22 +73,18 @@ export function AuditLogsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredLogs.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="text-center py-10 text-muted-foreground">
                     {t('logs.empty')}
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-accent/50 transition">
-                    <td className="py-3 px-4 text-muted-foreground">#{log.id}</td>
-                    <td className="py-3 px-4">
-                      <Badge variant="secondary">{log.action}</Badge>
-                    </td>
-                    <td className="py-3 px-4 font-bold text-foreground">{log.target}</td>
-                    <td className="py-3 px-4 text-muted-foreground">{log.detail}</td>
-                    <td className="py-3 px-4 text-muted-foreground">{new Date(log.created_at).toLocaleString()}</td>
+                rows.map(row => (
+                  <tr key={row.id} className="hover:bg-accent/50 transition">
+                    {row.getVisibleCells().map(cell => (
+                      <td key={cell.id} className="py-3 px-4">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                    ))}
                   </tr>
                 ))
               )}

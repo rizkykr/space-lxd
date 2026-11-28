@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
 import { Plus, Layers, Edit2, Check, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -62,7 +63,7 @@ export function NodesPage() {
           const isLoading = loadingNodeId === node.id;
 
           return (
-            <Card key={node.id} className="p-5 space-y-4 hover:border-primary/50 transition cursor-pointer" onClick={() => navigate(`/nodes/${node.id}`)}>
+            <Card key={node.id} role="button" tabIndex={0} aria-label={`Open node ${node.name}`} className="p-5 space-y-4 hover:border-primary/50 transition cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" onClick={() => navigate({ to: `/nodes/${node.id}` })} onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); navigate({ to: `/nodes/${node.id}` }); } }}>
               <div className="flex items-start justify-between">
                 <div className="flex-1 mr-2" onClick={(e) => isEditing && e.stopPropagation()}>
                   {isEditing ? (
@@ -74,10 +75,10 @@ export function NodesPage() {
                         className="h-7 text-xs font-bold w-36"
                         autoFocus
                       />
-                      <Button size="icon" className="size-7" onClick={(e) => handleRenameNode(node.id, e)} disabled={isLoading}>
+                      <Button size="icon" className="size-7" aria-label="Save name" onClick={(e) => handleRenameNode(node.id, e)} disabled={isLoading}>
                         {isLoading ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                       </Button>
-                      <Button variant="ghost" size="icon" className="size-7" onClick={(e) => { e.stopPropagation(); setEditingNodeId(null); }} disabled={isLoading}>
+                      <Button variant="ghost" size="icon" className="size-7" aria-label="Cancel rename" onClick={(e) => { e.stopPropagation(); setEditingNodeId(null); }} disabled={isLoading}>
                         <X className="size-3" />
                       </Button>
                     </div>
@@ -116,7 +117,7 @@ export function NodesPage() {
                 <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount} containers</span></div>
               </div>
 
-              <Button className="w-full text-xs" onClick={(e) => { e.stopPropagation(); navigate(`/nodes/${node.id}`); }}>
+              <Button className="w-full text-xs" onClick={(e) => { e.stopPropagation(); navigate({ to: `/nodes/${node.id}` }); }}>
                 <Layers className="size-3.5 mr-1.5" />
                 <span>{t('nodes.manageLxd', { n: lxdsCount })}</span>
               </Button>

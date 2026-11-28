@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Card, Badge } from '../ui/primitives';
-import { ShieldCheck, Cpu, Key, Camera, Rocket, Github } from 'lucide-react';
+import { ShieldCheck, Cpu, Key, Camera, Rocket, GitFork } from 'lucide-react';
 import { useI18n } from '../../i18n';
 
 export function WelcomeModal({ onClose }) {
@@ -90,7 +90,7 @@ export function WelcomeModal({ onClose }) {
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground font-mono flex items-center gap-1.5 transition-colors"
           >
-            <Github className="size-3.5" />
+            <GitFork className="size-3.5" aria-hidden="true" />
             <span>{t('welcome.github')}</span>
           </a>
 

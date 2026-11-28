@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Select } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { TerminalModal } from '../components/modals/TerminalModal';
@@ -172,7 +173,7 @@ export function MonitoringPage() {
                                 <td className="py-2.5 px-3 font-mono">{lxd.ram_used_mb ? `${lxd.ram_used_mb} MB` : '—'}</td>
                                 <td className="py-2.5 px-3 text-right">
                                   <div className="flex items-center justify-end gap-1">
-                                    <Button variant="ghost" size="icon" onClick={() => navigate(`/lxds/${node.id}/${lxd.name}`)} title={t('mon.inspect')}>
+                                    <Button variant="ghost" size="icon" onClick={() => navigate({ to: `/lxds/${node.id}/${lxd.name}` })} title={t('mon.inspect')}>
                                       <Sliders className="size-3.5 text-muted-foreground" />
                                     </Button>
                                     {isRunning ? (

@@ -1,7 +1,7 @@
 # 🚀 Space LXD Dashboard
 
-[![Go Version](https://img.shields.io/badge/Go-1.22+-00ADD8?style=flat&logo=go)](https://golang.org)
-[![React](https://img.shields.io/badge/React-18+-61DAFB?style=flat&logo=react)](https://react.dev)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat&logo=go)](https://golang.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react)](https://react.dev)
 [![LXD](https://img.shields.io/badge/LXD-Container-832561?style=flat&logo=canonical)](https://ubuntu.com/lxd)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -103,7 +103,7 @@ sudo space-lxd uninstall # Clean uninstall (local server or cluster-wide)
 ### Prerequisites
 - **Linux OS** (Ubuntu 22.04 / 24.04 recommended, but any of the supported distros work)
 - **LXD daemon** (installed via `install.sh` automatically, or manually)
-- **Go 1.22+** & **Node.js 20+ / npm** (only for manual build)
+- **Go 1.27+** & **Node.js 20+ / npm** (only for manual build)
 
 ### Build & Run
 

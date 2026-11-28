@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
+import { useOutletContext } from '../utils/outletContext';
+import { useParams, useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
 import { TerminalModal } from '../components/modals/TerminalModal';
 import { NodeHostTerminal } from '../components/terminal/NodeHostTerminal';
@@ -99,7 +100,7 @@ export function NodeLXDsPage() {
       });
       if (res.ok) {
         addToast('success', t('node.deleteNodeSuccess', { name: targetNode?.name || nodeId }));
-        navigate('/nodes');
+        navigate({ to: '/nodes' });
       } else {
         addToast('error', await res.text());
       }
@@ -212,7 +213,7 @@ export function NodeLXDsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
-            <span className="cursor-pointer hover:underline text-primary" onClick={() => navigate('/nodes')}>
+            <span className="cursor-pointer hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
               {t('nodes.title')}
             </span>
             <ChevronRight className="size-3" />
@@ -398,7 +399,7 @@ export function NodeLXDsPage() {
                     const isItemLoading = loadingAction.endsWith(`_${item.name}`);
 
                     return (
-                      <tr key={`${nodeId}-${item.name}-${idx}`} className="hover:bg-accent/50 transition cursor-pointer" onClick={() => navigate(`/lxds/${nodeId}/${item.name}`)}>
+                      <tr key={`${nodeId}-${item.name}-${idx}`} className="hover:bg-accent/50 transition cursor-pointer" onClick={() => navigate({ to: `/lxds/${nodeId}/${item.name}` })}>
                         <td className="py-3.5 px-4 font-bold text-foreground flex items-center gap-2">
                           <span className={`size-2 rounded-full ${isRunning ? 'bg-emerald-400' : 'bg-muted-foreground'}`}></span>
                           <span className="hover:underline text-primary">{item.name}</span>
@@ -412,24 +413,24 @@ export function NodeLXDsPage() {
                         <td className="py-3.5 px-4 font-mono text-foreground">{item.ram_used_mb ? `${item.ram_used_mb} MB` : '—'}</td>
                         <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
-                            <Button variant="ghost" size="icon" onClick={() => navigate(`/lxds/${nodeId}/${item.name}`)} title={t('node.inspectDetail')}>
+                            <Button variant="ghost" size="icon" onClick={() => navigate({ to: `/lxds/${nodeId}/${item.name}` })} title={t('node.inspectDetail')} aria-label={t('node.inspectDetail')}>
                               <Sliders className="size-3.5 text-muted-foreground" />
                             </Button>
                             {isRunning ? (
                               <>
-                                <Button variant="ghost" size="icon" onClick={() => setActiveTerminalTarget(item)} title={t('node.terminalShell')}>
+                                <Button variant="ghost" size="icon" onClick={() => setActiveTerminalTarget(item)} title={t('node.terminalShell')} aria-label={t('node.terminalShell')}>
                                   <Terminal className="size-3.5 text-primary" />
                                 </Button>
-                                <Button variant="ghost" size="icon" onClick={() => handleLXDAction('stop', item.name)} disabled={isItemLoading} title={t('common.stop')}>
+                                <Button variant="ghost" size="icon" onClick={() => handleLXDAction('stop', item.name)} disabled={isItemLoading} title={t('common.stop')} aria-label={t('common.stop')}>
                                   {loadingAction === `stop_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5 text-amber-400" />}
                                 </Button>
                               </>
                             ) : (
-                              <Button variant="ghost" size="icon" onClick={() => handleLXDAction('start', item.name)} disabled={isItemLoading} title={t('common.start')}>
+                              <Button variant="ghost" size="icon" onClick={() => handleLXDAction('start', item.name)} disabled={isItemLoading} title={t('common.start')} aria-label={t('common.start')}>
                                 {loadingAction === `start_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5 text-emerald-400" />}
                               </Button>
                             )}
-                            <Button variant="ghost" size="icon" onClick={() => promptDeleteLXD(item.name)} disabled={isItemLoading} title={t('common.delete')}>
+                            <Button variant="ghost" size="icon" onClick={() => promptDeleteLXD(item.name)} disabled={isItemLoading} title={t('common.delete')} aria-label={t('common.delete')}>
                               {loadingAction === `delete_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5 text-destructive" />}
                             </Button>
                           </div>

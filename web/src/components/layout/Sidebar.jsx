@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link } from '@tanstack/react-router';
 import {
   LayoutDashboard, LineChart, Server, Key, Activity, User as UserIcon, Settings, X
 } from 'lucide-react';
@@ -52,54 +52,36 @@ export function Sidebar({ nodes = [], className = '', onNavigate, onClose, isMob
               {t('nav.infrastructure')}
             </p>
 
-            <NavLink
+            <Link
               to="/"
               end
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <LayoutDashboard className="size-4 shrink-0 text-primary" />
               <span>{t('nav.dashboard')}</span>
-            </NavLink>
+            </Link>
 
-            <NavLink
+            <Link
               to="/monitoring"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <LineChart className="size-4 shrink-0 text-emerald-400" />
               <span>{t('nav.monitoring')}</span>
-            </NavLink>
+            </Link>
 
-            <NavLink
+            <Link
               to="/nodes"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center justify-between px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center justify-between px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <div className="flex items-center gap-3">
                 <Server className="size-4 shrink-0 text-cyan-400" />
                 <span>{t('nav.nodes')}</span>
               </div>
               <Badge variant="outline" className="text-[10px] px-1.5 py-0">{nodes.length}</Badge>
-            </NavLink>
+            </Link>
           </div>
 
           {/* Group 2: Security & Logs */}
@@ -108,35 +90,23 @@ export function Sidebar({ nodes = [], className = '', onNavigate, onClose, isMob
               {t('nav.security')}
             </p>
 
-            <NavLink
+            <Link
               to="/templates"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <Key className="size-4 shrink-0 text-amber-400" />
               <span>{t('nav.templates')}</span>
-            </NavLink>
+            </Link>
 
-            <NavLink
+            <Link
               to="/logs"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <Activity className="size-4 shrink-0 text-purple-400" />
               <span>{t('nav.logs')}</span>
-            </NavLink>
+            </Link>
           </div>
 
           {/* Group 3: System Settings */}
@@ -145,35 +115,23 @@ export function Sidebar({ nodes = [], className = '', onNavigate, onClose, isMob
               {t('nav.system')}
             </p>
 
-            <NavLink
+            <Link
               to="/profile"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <UserIcon className="size-4 shrink-0" />
               <span>{t('nav.profile')}</span>
-            </NavLink>
+            </Link>
 
-            <NavLink
+            <Link
               to="/settings"
               onClick={handleLinkClick}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all ${
-                  isActive
-                    ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                }`
-              }
+              activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
               <Settings className="size-4 shrink-0" />
               <span>{t('nav.settings')}</span>
-            </NavLink>
+            </Link>
           </div>
         </nav>
       </div>

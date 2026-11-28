@@ -1,13 +1,10 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { createRootRoute, createRoute, createRouter, RouterProvider, Outlet, Navigate } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
-
-// Layout (static, needed for routing shell)
 import { ProtectedLayout } from './components/layout/ProtectedLayout';
 
-// Lazy-loaded pages (code-split for faster initial load)
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
@@ -23,15 +20,13 @@ const SetupPage = lazy(() => import('./pages/SetupPage'));
 function PageLoader() {
   return (
     <div className="min-h-[50vh] flex items-center justify-center text-muted-foreground font-mono text-xs">
-      <div className="flex items-center gap-3">
-        <RefreshCw className="size-5 animate-spin text-primary" />
-        <span>Loading...</span>
-      </div>
+      <div className="flex items-center gap-3"><RefreshCw className="size-5 animate-spin text-primary" /><span>Loading...</span></div>
     </div>
   );
 }
 
-// ── APP ROOT ROUTER ────────────────────────────────────────────────────────────
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
+
 export default function App() {
   const { setLanguage } = useI18n();
   const { setTheme } = useTheme();
@@ -41,80 +36,49 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/auth/status')
-      .then(res => res.json())
-      .then(data => {
-        if (!data.setup_completed) setSetupRequired(true);
-        if (data.language && !localStorage.getItem('lxd_lang')) {
-          setLanguage(data.language);
-        }
-        if (data.theme && !localStorage.getItem('lxd_theme')) {
-          setTheme(data.theme);
-        }
-      })
-      .catch(console.error)
-      .finally(() => setAuthLoading(false));
+    fetch('/api/auth/status').then(r => r.json()).then(d => {
+      if (!d.setup_completed) setSetupRequired(true);
+      if (d.language && !localStorage.getItem('lxd_lang')) setLanguage(d.language);
+      if (d.theme && !localStorage.getItem('lxd_theme')) setTheme(d.theme);
+    }).catch(console.error).finally(() => setAuthLoading(false));
   }, [setLanguage, setTheme]);
 
-  const handleLoginSuccess = (newToken, newUser) => {
-    setSetupRequired(false);
-    setToken(newToken);
-    setUser(newUser);
-    localStorage.setItem('lxd_token', newToken);
-    localStorage.setItem('lxd_user', JSON.stringify(newUser));
-  };
+  const handleLoginSuccess = (t, u) => { setSetupRequired(false); setToken(t); setUser(u); localStorage.setItem('lxd_token', t); localStorage.setItem('lxd_user', JSON.stringify(u)); };
+  const handleLogout = () => { setToken(''); setUser(null); localStorage.removeItem('lxd_token'); localStorage.removeItem('lxd_user'); };
 
-  const handleLogout = () => {
-    setToken('');
-    setUser(null);
-    localStorage.removeItem('lxd_token');
-    localStorage.removeItem('lxd_user');
-  };
-
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground font-mono text-xs">
-        <div className="flex items-center gap-3">
-          <RefreshCw className="size-5 animate-spin text-primary" />
-          <span>Initializing Space LXD Engine...</span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <Suspense fallback={<PageLoader />}>
-      <Routes>
-        <Route path="/setup" element={setupRequired ? <SetupPage onSetupComplete={handleLoginSuccess} /> : <Navigate to="/" replace />} />
-        <Route path="/login" element={!token ? <LoginPage onLoginSuccess={handleLoginSuccess} /> : <Navigate to="/" replace />} />
-
-        {/* Protected Dashboard Layout */}
-        <Route
-          path="/"
-          element={
-            setupRequired ? (
-              <Navigate to="/setup" replace />
-            ) : !token ? (
-              <Navigate to="/login" replace />
-            ) : (
-              <ProtectedLayout user={user} onLogout={handleLogout} />
-            )
-          }
-        >
-          <Route index element={<DashboardPage />} />
-          <Route path="monitoring" element={<MonitoringPage />} />
-          <Route path="nodes" element={<NodesPage />} />
-          <Route path="nodes/:nodeId" element={<NodeLXDsPage />} />
-          <Route path="lxds" element={<Navigate to="/nodes" replace />} />
-          <Route path="lxds/:nodeId/:lxdName" element={<LXDDetailPage />} />
-          <Route path="templates" element={<SSHKeysAndTemplatesPage />} />
-          <Route path="logs" element={<AuditLogsPage />} />
-          <Route path="profile" element={<ProfilePage user={user} />} />
-          <Route path="settings" element={<SettingsPage />} />
-        </Route>
-
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+  if (authLoading) return (
+    <div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground font-mono text-xs">
+      <div className="flex items-center gap-3"><RefreshCw className="size-5 animate-spin text-primary" /><span>Initializing Space LXD Engine...</span></div>
+    </div>
   );
+
+  const guard = (el) => setupRequired ? <Navigate to="/setup" replace /> : !token ? <Navigate to="/login" replace /> : el;
+  const Lazy = (C, extra) => () => guard(<Suspense fallback={<PageLoader />}><C {...extra} /></Suspense>);
+
+  // TanStack wants flat createRoute with proper parents; build explicitly:
+  const protectedParent = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => guard(<ProtectedLayout user={user} onLogout={handleLogout} />) });
+  const childDefs = [
+    ['/', Lazy(DashboardPage)],
+    ['monitoring', Lazy(MonitoringPage)],
+    ['nodes', Lazy(NodesPage)],
+    ['nodes/$nodeId', Lazy(NodeLXDsPage)],
+    ['lxds', () => <Navigate to="/nodes" replace />],
+    ['lxds/$nodeId/$lxdName', Lazy(LXDDetailPage)],
+    ['templates', Lazy(SSHKeysAndTemplatesPage)],
+    ['logs', Lazy(AuditLogsPage)],
+    ['profile', Lazy(ProfilePage, { user })],
+    ['settings', Lazy(SettingsPage)],
+  ].map(([path, component]) => createRoute({ getParentRoute: () => protectedParent, path, component }));
+
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: () => (setupRequired ? <SetupPage onSetupComplete={handleLoginSuccess} /> : <Navigate to="/" replace />) }),
+      createRoute({ getParentRoute: () => rootRoute, path: '/login', component: () => (!token ? <LoginPage onLoginSuccess={handleLoginSuccess} /> : <Navigate to="/" replace />) }),
+      protectedParent.addChildren(childDefs),
+      createRoute({ getParentRoute: () => rootRoute, path: '$', component: () => <Navigate to="/" replace /> }),
+    ]),
+    defaultPreload: 'intent',
+  });
+
+  return <Suspense fallback={<PageLoader />}><RouterProvider router={router} /></Suspense>;
 }

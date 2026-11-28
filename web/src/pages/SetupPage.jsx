@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Input, Select, Badge } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
 import { useTheme } from '../theme';
@@ -149,7 +149,7 @@ export function SetupPage({ onSetupComplete }) {
         const data = loginRes.ok ? await loginRes.json() : { token: '', user: null };
         setTimeout(() => {
           onSetupComplete(data.token, data.user);
-          navigate('/', { replace: true });
+          navigate({ to: '/', ...{ replace: true } });
         }, 1000);
       } else {
         const errText = await res.text();

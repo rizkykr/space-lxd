@@ -64,7 +64,7 @@ mkdir -p bin
 
 if [ -n "$USE_CONTAINER_GO" ]; then
   echo "ℹ️ Mengompilasi biner Go menggunakan ${USE_CONTAINER_GO} container..."
-  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.25-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
+  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.27-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
 else
   echo "1/2 Building Master Control Plane binary (bin/lxd-manager-master)..."
   GOTOOLCHAIN=auto $GO_CMD build -o bin/lxd-manager-master ./cmd/master
