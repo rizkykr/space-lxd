@@ -12,13 +12,11 @@ COLOR_CYAN="\033[1;36m"
 COLOR_YELLOW="\033[1;33m"
 COLOR_RED="\033[1;31m"
 
-# FIX 1: Use ${0} instead of BASH_SOURCE[0] for curl|bash compatibility
-# When script is piped from curl, BASH_SOURCE[0] is unset; use ${0} with fallback
-ROOT_DIR="$(cd "$(dirname "${0}")" 2>/dev/null && pwd)"
-if [ -z "${ROOT_DIR}" ]; then ROOT_DIR="$(pwd)"; fi
-
 SPACE_USER="space-lxd"
 SPACE_HOME="/home/${SPACE_USER}"
+APP_DIR="/opt/space-lxd"
+STATE_DIR="/var/lib/space-lxd"
+MASTER_UNIT="lxd-manager-master.service"
 
 banner() {
   echo -e "${COLOR_CYAN}"
@@ -372,8 +370,13 @@ check_lxd() {
 }
 
 # Node.js LTS installation
+node_ready() {
+  command -v npm >/dev/null && command -v node >/dev/null &&
+    node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 20 && minor >= 19) || (major === 22 && minor >= 12) || major > 22 ? 0 : 1)'
+}
+
 install_node_lts() {
-  if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+  if node_ready; then
     success "Node.js terdeteksi: $(node -v)"
     return
   fi
@@ -386,43 +389,38 @@ install_node_lts() {
   elif command -v yum >/dev/null 2>&1; then
     yum install -y nodejs || true
   fi
-  if command -v node >/dev/null 2>&1; then
+  if node_ready; then
     success "Node.js berhasil terpasang: $(node -v)"
   else
-    warn "Node.js gagal terpasang. Pasang manual: https://nodejs.org/en/download"
+    error "Build UI membutuhkan Node.js 20.19 atau 22.12 ke atas beserta npm."
   fi
 }
 
 # Go installation - latest from go.dev
 install_golang_latest() {
+  export PATH="/usr/local/go/bin:${PATH}"
   if command -v go >/dev/null 2>&1; then
     success "Go compiler terdeteksi: $(go version)"
     return
   fi
   info "Menginstall Go (Golang) rilis resmi terbaru dari go.dev..."
-  ARCH="amd64"
-  if [ "$(uname -m)" = "aarch64" ]; then ARCH="arm64"; fi
-
-  GO_URL="https://go.dev/dl/go1.27.4.linux-${ARCH}.tar.gz"
-  GO_TAR="/tmp/go1.27.4.linux-${ARCH}.tar.gz"
-
-  info "Mendownload Go ke ${GO_TAR}..."
-  if ! curl -fsSL "${GO_URL}" -o "${GO_TAR}"; then
-    # Fallback to slightly older version
-    GO_URL="https://go.dev/dl/go1.22.linux-${ARCH}.tar.gz"
-    if ! curl -fsSL "${GO_URL}" -o "${GO_TAR}"; then
-      error "Gagal mendownload Go dari go.dev"
-    fi
-  fi
-
-  info "Mengekstraksi Go ke /usr/local..."
-  # Extract to a temp dir first so a failed extract cannot destroy an existing Go
-  GO_TMP="$(mktemp -d)"
-  tar -C "${GO_TMP}" -xzf "${GO_TAR}"
-  rm -rf /usr/local/go
-  mv "${GO_TMP}/go" /usr/local/go
-  rm -rf "${GO_TMP}"
-  export PATH="/usr/local/go/bin:${PATH}"
+  local arch go_version
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) error "Arsitektur Go tidak didukung: $(uname -m)" ;;
+  esac
+  go_version="$(awk '$1 == "go" { print $2; exit }' "$1/go.mod")"
+  [[ "$go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error "Versi Go tidak valid di go.mod."
+  (
+    go_tmp="$(mktemp -d /usr/local/.space-lxd-go.XXXXXX)"
+    trap 'rm -rf -- "$go_tmp"' EXIT
+    curl -fsSL --retry 3 "https://go.dev/dl/go${go_version}.linux-${arch}.tar.gz" -o "$go_tmp/go.tar.gz"
+    tar -C "$go_tmp" -xzf "$go_tmp/go.tar.gz"
+    "$go_tmp/go/bin/go" version >/dev/null
+    [ ! -e /usr/local/go ] || error "/usr/local/go sudah ada tetapi tidak bisa digunakan."
+    mv -T -- "$go_tmp/go" /usr/local/go
+  )
 
   # Add to PATH permanently (single quotes keep ${PATH} literal in the file)
   # shellcheck disable=SC2016
@@ -431,6 +429,127 @@ install_golang_latest() {
 
   success "Go berhasil terinstall: $(go version)"
 }
+
+deploy_master() (
+  local unit_path="/etc/systemd/system/$MASTER_UNIT"
+  local cli_path="/usr/local/bin/space-lxd"
+  local credentials socket_group dashboard_host master_pid
+  command -v ss >/dev/null || error "Pasang iproute2 untuk memverifikasi listener dashboard."
+  if [ -e "$APP_DIR" ] || [ -L "$APP_DIR" ]; then
+    [ ! -L "$APP_DIR" ] && [ -f "$APP_DIR/.space-lxd-managed" ] ||
+      error "$APP_DIR sudah berisi instalasi lain. Cadangkan dan migrasikan instalasi tersebut sebelum melanjutkan."
+  elif [ -e "$unit_path" ] || [ -L "$unit_path" ]; then
+    error "$MASTER_UNIT sudah ada. Migrasikan instalasi lama sebelum melanjutkan."
+  fi
+  if [ -e "$cli_path" ] || [ -L "$cli_path" ]; then
+    [ "$(readlink "$cli_path" || true)" = "$APP_DIR/scripts/space-lxd-cli.sh" ] ||
+      error "$cli_path sudah digunakan oleh instalasi lain."
+  fi
+  [ ! -L "$STATE_DIR" ] || error "$STATE_DIR harus berupa direktori lokal."
+  [ -S "$LXD_SOCKET" ] || error "Socket LXD tidak ditemukan: $LXD_SOCKET"
+  socket_group="$(stat -c %G "$LXD_SOCKET")"
+  if ! runuser -u "$SPACE_USER" -- test -w "$LXD_SOCKET"; then
+    [ "$socket_group" != root ] || error "Atur akses socket LXD melalui grup layanan LXD."
+    usermod -aG "$socket_group" "$SPACE_USER"
+  fi
+  runuser -u "$SPACE_USER" -- test -w "$LXD_SOCKET" ||
+    error "User $SPACE_USER tidak punya akses ke socket LXD."
+
+  if ! command -v git >/dev/null; then
+    if command -v apt-get >/dev/null; then
+      apt-get update --allow-releaseinfo-change
+      apt-get install -y git
+    elif command -v dnf >/dev/null; then
+      dnf install -y git
+    elif command -v yum >/dev/null; then
+      yum install -y git
+    else
+      error "Pasang Git untuk mengunduh kode Space LXD."
+    fi
+  fi
+  stage="$(mktemp -d /opt/.space-lxd-install.XXXXXX)"
+  trap '
+    rc=$?
+    if [ "$rc" -ne 0 ] && [ -d "$stage/previous" ]; then
+      if { [ ! -e "$APP_DIR" ] || mv -T -- "$APP_DIR" "$stage/failed"; } &&
+        mv -T -- "$stage/previous" "$APP_DIR"; then
+        systemctl restart "$MASTER_UNIT" || true
+      else
+        warn "Aplikasi sebelumnya tersimpan di $stage/previous"
+        exit "$rc"
+      fi
+    fi
+    rm -rf -- "$stage"
+  ' EXIT
+  git clone --depth 1 --branch main https://github.com/rizkykr/space-lxd.git "$stage/app"
+  install_node_lts
+  install_golang_latest "$stage/app"
+  bash "$stage/app/scripts/build.sh"
+  test -x "$stage/app/bin/lxd-manager-master" &&
+    test -x "$stage/app/bin/lxd-manager-agent" &&
+    test -s "$stage/app/web/dist/index.html" || error "Build tidak menghasilkan biner dan UI yang diperlukan."
+  chmod 0755 "$stage/app/scripts/space-lxd-cli.sh"
+  chmod 0755 "$stage"
+  printf '\n/.space-lxd-managed\n' >> "$stage/app/.git/info/exclude"
+  touch "$stage/app/.space-lxd-managed"
+
+  install -d -m 0750 -o "$SPACE_USER" -g "$SPACE_USER" "$STATE_DIR"
+  credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")"
+  if [ -n "$credentials" ]; then
+    printf '\nKredensial admin awal. Simpan sekarang.\n%s\n\n' "$credentials"
+  else
+    info "Akun dashboard yang sudah ada tetap berlaku."
+  fi
+
+  if [ -d "$APP_DIR" ]; then
+    mv -T -- "$APP_DIR" "$stage/previous"
+  fi
+  mv -T -- "$stage/app" "$APP_DIR"
+  ln -sfnT "$APP_DIR/scripts/space-lxd-cli.sh" "$cli_path"
+
+  read -r dashboard_host _ <<< "$(hostname -I)"
+  dashboard_host="${dashboard_host:-localhost}"
+  [[ "$dashboard_host" != *:* ]] || dashboard_host="[$dashboard_host]"
+  cat > "$unit_path" <<EOF
+[Unit]
+Description=Space LXD Dashboard Master
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$SPACE_USER
+WorkingDirectory=$APP_DIR
+UMask=0077
+Environment=PORT=9090
+Environment=SPACE_LXD_FIXED_PORT=1
+Environment=DB_PATH=$STATE_DIR/lxd-manager.db
+Environment=DB_BACKUP_DIR=$STATE_DIR/backups
+Environment=LXD_SOCKET=$LXD_SOCKET
+Environment=MASTER_PUBLIC_URL=http://$dashboard_host:9090
+Environment=PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin
+ExecStart=$APP_DIR/bin/lxd-manager-master
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "$MASTER_UNIT"
+  systemctl restart "$MASTER_UNIT"
+  for _ in {1..30}; do
+    master_pid="$(systemctl show --property=MainPID --value "$MASTER_UNIT")"
+    if systemctl is-active --quiet "$MASTER_UNIT" &&
+      [[ "$master_pid" =~ ^[1-9][0-9]*$ ]] &&
+      [[ "$(ss -H -ltnp 'sport = :9090')" == *"pid=$master_pid,"* ]] &&
+      curl -fsS --max-time 2 http://127.0.0.1:9090/api/auth/status | grep -q '"setup_completed":true'; then
+      "$cli_path" info
+      return
+    fi
+    sleep 1
+  done
+  error "Dashboard belum siap di port 9090. Periksa: journalctl -u $MASTER_UNIT -n 50"
+)
 
 # Service user setup
 setup_service_user() {
@@ -448,66 +567,44 @@ setup_service_user() {
     success "User '${SPACE_USER}' berhasil dibuat."
   fi
 
-  # Pastikan home dir ada dan dimiliki oleh user
-  mkdir -p "${SPACE_HOME}/.ssh"
-  chown -R "${SPACE_USER}:${SPACE_USER}" "${SPACE_HOME}"
-  chmod 750 "${SPACE_HOME}"
-  chmod 700 "${SPACE_HOME}/.ssh"
-
-  SSH_KEY="${SPACE_HOME}/.ssh/id_ed25519"
-
-  # Generate SSH key jika belum ada
-  if [ ! -f "${SSH_KEY}" ]; then
-    info "Membuat SSH key pair untuk user '${SPACE_USER}'..."
-    sudo -u "${SPACE_USER}" ssh-keygen -t ed25519 \
-      -C "space-lxd@$(hostname)" \
-      -f "${SSH_KEY}" \
-      -N "" -q
-    success "SSH key pair berhasil dibuat: ${SSH_KEY}"
-  else
-    success "SSH key pair sudah ada: ${SSH_KEY}"
-  fi
-
-  # Tambahkan public key ke authorized_keys (untuk SSH lokal / node terminal)
-  PUBKEY_FILE="${SSH_KEY}.pub"
-  AUTH_KEYS="${SPACE_HOME}/.ssh/authorized_keys"
-
-  if [ -f "${PUBKEY_FILE}" ]; then
-    PUBKEY_CONTENT=$(cat "${PUBKEY_FILE}")
-    if ! grep -qF "${PUBKEY_CONTENT}" "${AUTH_KEYS}" 2>/dev/null; then
-      echo "${PUBKEY_CONTENT}" >> "${AUTH_KEYS}"
-      success "Public key ditambahkan ke authorized_keys."
-    fi
-    chmod 600 "${AUTH_KEYS}"
-    chown "${SPACE_USER}:${SPACE_USER}" "${AUTH_KEYS}"
-  fi
-
-  # Enable IPv4 Forwarding for Cross-Node Subnet Routing
-  sysctl -w net.ipv4.ip_forward=1 &>/dev/null || true
-  if ! grep -q "net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null; then
-    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
-  fi
+  SPACE_HOME="$(getent passwd "$SPACE_USER" | cut -d: -f6)"
+  [ -d "$SPACE_HOME" ] || error "Home user $SPACE_USER tidak ditemukan."
+  local ssh_key="$SPACE_HOME/.ssh/id_ed25519"
+  runuser -u "$SPACE_USER" -- bash -euc '
+    umask 077
+    mkdir -p "$1/.ssh"
+    chmod 700 "$1/.ssh"
+    [ -f "$2" ] || ssh-keygen -t ed25519 -C "$3" -f "$2" -N "" -q
+    [ -s "$2.pub" ] || ssh-keygen -y -f "$2" > "$2.pub"
+    pub=$(cat "$2.pub")
+    keys="$1/.ssh/authorized_keys"
+    grep -qxF -- "$pub" "$keys" 2>/dev/null || printf "%s\n" "$pub" >> "$keys"
+    chmod 600 "$keys"
+  ' bash "$SPACE_HOME" "$ssh_key" "space-lxd@$(hostname)"
 
   # Simpan SSH key info ke config
   mkdir -p /etc/lxd-manager
   cat > /etc/lxd-manager/service-user.env << EOF
 SPACE_USER="${SPACE_USER}"
 SPACE_HOME="${SPACE_HOME}"
-SSH_KEY="${SSH_KEY}"
-SSH_PUBKEY="${SSH_KEY}.pub"
+SSH_KEY="${ssh_key}"
+SSH_PUBKEY="${ssh_key}.pub"
 EOF
   chmod 600 /etc/lxd-manager/service-user.env
 
   success "Konfigurasi service user tersimpan di /etc/lxd-manager/service-user.env"
-  if [ -f "${PUBKEY_FILE}" ]; then
-    info "  📌 SSH Public Key: $(cat "${PUBKEY_FILE}")"
-  fi
 }
 
 # Main execution
 main() {
   detect_os
   check_root
+  umask 022
+  export PATH="/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
+  command -v systemctl >/dev/null && [ -d /run/systemd/system ] ||
+    error "Installer dashboard membutuhkan systemd yang sedang berjalan."
+  exec 9>/run/lock/space-lxd-install.lock
+  flock -n 9 || error "Installer Space LXD lain sedang berjalan."
 
   info "Menyiapkan service user..."
   setup_service_user
@@ -515,15 +612,12 @@ main() {
   info "Mengecek/install LXD..."
   check_lxd
 
-  info "Menginstall Node.js LTS..."
-  install_node_lts
-
-  info "Menginstall Go terbaru..."
-  install_golang_latest
+  deploy_master
 
   banner
   info "=== Installasi Space LXD Dashboard selesai ==="
-  info "Root dir: ${ROOT_DIR}"
+  info "Aplikasi: ${APP_DIR}"
+  info "Database: ${STATE_DIR}/lxd-manager.db"
   info "Service user: ${SPACE_USER}"
   info "LXD socket: ${LXD_SOCKET:-not found}"
 }

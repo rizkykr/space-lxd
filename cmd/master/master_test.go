@@ -1,12 +1,45 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"lxd-manager-dashboard/pkg/config"
+	"lxd-manager-dashboard/pkg/db"
 )
+
+func TestInitAdminPreservesExistingCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "master.db")
+	var output bytes.Buffer
+	if err := initAdmin(path, &output); err != nil {
+		t.Fatal(err)
+	}
+	password, found := strings.CutPrefix(strings.TrimSpace(output.String()), "Username: admin\nPassword: ")
+	if !found || len(password) != 48 {
+		t.Fatal("expected initial admin username and random password")
+	}
+
+	output.Reset()
+	if err := initAdmin(path, &output); err != nil {
+		t.Fatal(err)
+	}
+	if output.Len() != 0 {
+		t.Fatal("reinstall reported new credentials")
+	}
+
+	database, err := db.InitDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.AuthenticateUser("admin", password); err != nil {
+		t.Fatalf("initial password stopped working: %v", err)
+	}
+}
 
 func TestShellQuote(t *testing.T) {
 	if shellQuote("a b") != `'a b'` {

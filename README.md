@@ -32,23 +32,21 @@
 
 ## 🚀 Quick Start (One-Line Install)
 
-Run the following on your Linux server (Ubuntu / Debian / AlmaLinux / Fedora / Arch / Alpine / openSUSE):
+Run the following on a Linux server with systemd and a working LXD installation path, such as Ubuntu 22.04 with the LXD snap:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rizkykr/space-lxd/main/install.sh | sudo bash
 ```
 
-The script **fully automates everything (zero manual prerequisites)**:
+The installer performs these steps:
 1. Detects your distro and installs the **LXD daemon**: on Ubuntu 22.04+ the daemon is the `lxd` snap (installed through the `lxd-installer` wrapper), on Debian and other distros it is the native `lxd` package (`apt` / `dnf` / `yum` / `pacman` / `apk` / `zypper`). The installer verifies the daemon actually answers before continuing.
 2. Auto-configures LXD with **best-performance defaults**: ZFS storage pool (fallback LVM-thin, then dir), ZFS compression, no swap thrashing, and a managed NAT bridge with a unique subnet to avoid cross-node collisions. If the host already owns port 53, the bridge falls back to DHCP-only mode (dnsmasq DNS listener disabled) so installation still completes.
 3. Creates a dedicated system user `space-lxd` (home: `/var/lib/space-lxd`) with an auto-generated SSH key pair.
-4. Installs the binaries & UI assets (skips compilation when prebuilt binaries are present).
+4. Builds the master, worker agent, and UI from the Space LXD source and installs them under `/opt/space-lxd`.
 5. Configures and enables the Systemd service `lxd-manager-master` under the `space-lxd` user.
 6. Installs the interactive CLI command `space-lxd` at `/usr/local/bin/space-lxd`.
 
-After installation, open the dashboard:
-
-👉 **`http://<SERVER_IP>:9090`**
+On a fresh installation, the installer prints the dashboard URL and the generated `admin` password. Save the password when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
 
 > 💡 **No public IP? No problem.** Install [Tailscale](https://tailscale.com) on each host (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`) and access the dashboard at `https://master.ts.net:9090` (or add a MagicDNS cert via `sudo tailscale cert`). The join script auto-detects Tailscale and wires everything together.
 
@@ -82,6 +80,8 @@ Space LXD Dashboard ships an interactive CLI menu, available anywhere on the ter
 sudo space-lxd
 
 # Direct commands:
+space-lxd help           # List available commands
+space-lxd info           # Dashboard URL, master status, and login status
 sudo space-lxd status    # Health check of services & API port
 sudo space-lxd start     # Start the Master service
 sudo space-lxd stop      # Stop the service

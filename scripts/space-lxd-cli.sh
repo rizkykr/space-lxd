@@ -33,6 +33,46 @@ if [ ! -f "${ROOT_DIR}/scripts/build.sh" ]; then
 fi
 
 PORT="${PORT:-9090}"
+if [ -f "$ROOT_DIR/.space-lxd-managed" ]; then
+  PORT=9090
+fi
+
+show_info() {
+  local status public_url
+  status="$(curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/api/auth/status" 2>/dev/null)" || status=""
+  public_url="$(sed -n 's/.*"master_public":"\([^"]*\)".*/\1/p' <<< "$status")"
+  printf 'Dashboard: %s\n' "${public_url:-http://localhost:${PORT}}"
+  printf 'Master: %s\n' "$(systemctl is-active lxd-manager-master.service 2>/dev/null || true)"
+  if [[ "$status" == *'"setup_completed":true'* ]]; then
+    printf 'Login: gunakan akun dashboard yang sudah dibuat.\n'
+  elif [ -n "$status" ]; then
+    printf 'Login: selesaikan setup pertama di dashboard.\n'
+  else
+    printf 'API dashboard tidak merespons.\n' >&2
+    return 1
+  fi
+  printf 'Perintah: space-lxd help\n'
+}
+
+show_help() {
+  printf '%s\n' \
+    'space-lxd                 Buka menu interaktif' \
+    'space-lxd info            Tampilkan URL dashboard dan informasi login' \
+    'space-lxd status          Periksa status dashboard' \
+    'space-lxd start|stop|restart  Kelola service master' \
+    'space-lxd list|shell      Kelola container lokal' \
+    'space-lxd logs            Tampilkan log master' \
+    'space-lxd rebuild|update  Build ulang atau perbarui aplikasi' \
+    'space-lxd uninstall       Hapus instalasi'
+}
+
+master_service() {
+  if [ "$EUID" -eq 0 ]; then
+    systemctl "$1" lxd-manager-master.service
+  else
+    sudo systemctl "$1" lxd-manager-master.service
+  fi
+}
 
 banner() {
   clear
@@ -73,6 +113,10 @@ show_status() {
 }
 
 start_service() {
+  if [ -f "$ROOT_DIR/.space-lxd-managed" ]; then
+    master_service start
+    return
+  fi
   banner
   echo -e "${COLOR_GREEN}🚀 Memulai Space LXD Dashboard Master...${COLOR_RESET}"
   if systemctl is-active --quiet lxd-manager-master 2>/dev/null; then
@@ -88,6 +132,10 @@ start_service() {
 }
 
 stop_service() {
+  if [ -f "$ROOT_DIR/.space-lxd-managed" ]; then
+    master_service stop
+    return
+  fi
   banner
   echo -e "${COLOR_YELLOW}🛑 Menghentikan Layanan Space LXD Dashboard...${COLOR_RESET}"
   sudo systemctl stop lxd-manager-master 2>/dev/null || true
@@ -284,7 +332,7 @@ interactive_menu() {
     echo -e "  ${COLOR_BOLD}[11]${COLOR_RESET} 🗑️ Uninstall Manager (Local Server or Cluster-wide)"
     echo -e "  ${COLOR_BOLD}[0]${COLOR_RESET} 🚪 Exit CLI Menu"
     echo "======================================================"
-    read -p "Pilihan Anda [0-11]: " choice
+    read -p "Pilihan Anda [0-11]: " choice || return
 
     case $choice in
       1) show_status ;;
@@ -305,16 +353,23 @@ interactive_menu() {
 }
 
 # CLI Argument Router
-case "$1" in
-  status) show_status ;;
+case "${1:-}" in
+  info|status) show_info ;;
+  help|-h|--help) show_help ;;
   start) start_service ;;
   stop) stop_service ;;
-  restart) stop_service && start_service ;;
+  restart)
+    if [ -f "$ROOT_DIR/.space-lxd-managed" ]; then
+      master_service restart
+    else
+      stop_service && start_service
+    fi ;;
   list) list_containers ;;
   shell) connect_terminal ;;
   logs) view_logs ;;
   rebuild) rebuild_app ;;
-  update) check_and_update ;;
+  update) check_and_update "${@:2}" ;;
   uninstall|purge) clean_uninstall ;;
-  *) interactive_menu ;;
+  "") interactive_menu ;;
+  *) show_help >&2; exit 2 ;;
 esac

@@ -62,6 +62,13 @@ type Server struct {
 const clusterSnapshotTTL = 5 * time.Second
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "init-admin" {
+		if err := initAdmin(os.Args[2], os.Stdout); err != nil {
+			log.Fatalf("Failed to initialize admin: %v", err)
+		}
+		return
+	}
+
 	cfg := config.LoadMasterConfig()
 
 	// Dynamic Port Fallback (Try 9090 -> 9091 -> 9092 ...)
@@ -72,7 +79,11 @@ func main() {
 
 	var listener net.Listener
 	finalPort := startPort
-	for p := startPort; p < startPort+50; p++ {
+	portCount := 50
+	if os.Getenv("SPACE_LXD_FIXED_PORT") == "1" {
+		portCount = 1
+	}
+	for p := startPort; p < startPort+portCount; p++ {
 		l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
 		if err == nil {
 			listener = l
@@ -211,6 +222,29 @@ func main() {
 	if err := app.Listener(listener); err != nil {
 		log.Fatalf("❌ HTTP Server stopped: %v", err)
 	}
+}
+
+func initAdmin(dbPath string, output io.Writer) error {
+	database, err := db.InitDB(dbPath)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
+	var count int
+	if err := database.QueryRow("SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	username := "admin"
+	password := auth.GenerateRandomToken(24)
+	if _, err := database.CreateAdminUser(username, password); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "Username: %s\nPassword: %s\n", username, password)
+	return err
 }
 
 // configureFiberServer sets the fasthttp server limits that back the
