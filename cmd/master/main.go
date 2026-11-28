@@ -537,21 +537,13 @@ func (s *Server) handleGetNodes(w http.ResponseWriter, r *http.Request) {
 // rebuilt at most once per clusterSnapshotTTL to avoid hammering LXD & exec.
 func (s *Server) getClusterSnapshot() []NodeSnapshot {
 	s.clusterMu.Lock()
+	defer s.clusterMu.Unlock()
 	if s.clusterSnap != nil && time.Since(s.clusterAt) < clusterSnapshotTTL {
-		snap := s.clusterSnap
-		s.clusterMu.Unlock()
-		return snap
+		return s.clusterSnap
 	}
-	s.clusterMu.Unlock()
-
-	// Build WITHOUT holding clusterMu across external calls (LXD/exec/DB).
-	snap := s.buildClusterSnapshot()
-
-	s.clusterMu.Lock()
-	s.clusterSnap = snap
+	s.clusterSnap = s.buildClusterSnapshot()
 	s.clusterAt = time.Now()
-	s.clusterMu.Unlock()
-	return snap
+	return s.clusterSnap
 }
 
 func (s *Server) buildClusterSnapshot() []NodeSnapshot {

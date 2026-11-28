@@ -462,11 +462,14 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now lxd-manager-agent 2>/dev/null || true
+if ! systemctl enable --now lxd-manager-agent || ! systemctl is-active --quiet lxd-manager-agent; then
+  echo "${RED}✗ Service lxd-manager-agent gagal aktif. Periksa: journalctl -u lxd-manager-agent${R}" >&2
+  exit 1
+fi
 
 echo "--------------------------------------------------------"
-echo "${GRN}${BD}✅ BERHASIL JOIN CLUSTER!${R}"
-echo "  Worker node '${NODE_NAME}' sekarang aktif dan terhubung ke Master."
+echo "${GRN}${BD}✅ WORKER TERDAFTAR DAN SERVICE AGENT AKTIF${R}"
+echo "  Periksa status koneksi node '${NODE_NAME}' di dashboard Master."
 echo "  Service User  : ${SPACE_USER} (Home: ${SPACE_HOME})"
 echo "  SSH Public Key: $(cat "${SSH_KEY}.pub" 2>/dev/null | cut -d' ' -f1-2 | cut -c1-60)..."
 echo "  Service Status: systemctl status lxd-manager-agent"
