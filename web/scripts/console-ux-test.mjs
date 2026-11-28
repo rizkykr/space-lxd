@@ -11,7 +11,7 @@ const sample = [{
   id: 'local-master', name: 'Atlas', status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
   ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
   instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8' }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
-}];
+}, { id: 'worker-1', name: 'Boreal', status: 'online', ip: '10.0.0.13', instances: [] }];
 
 async function makePage(viewport, { auth = true, setup = false, theme = 'light' } = {}) {
   const page = await browser.newPage({ viewport });
@@ -40,6 +40,9 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
       launchPayload = payload;
       return route.fulfill({ contentType: 'text/plain', body: '✅ SUCCESS\n' });
     }
+    if (url.pathname === '/api/logs') return route.fulfill({ json: [
+      { id: 1, action: 'LAUNCH_LXD', target: 'web-prod', detail: 'Instance created', created_at: '2026-11-28T12:00:00Z' },
+    ] });
     if (url.pathname === '/api/settings') return route.fulfill({ json: {} });
     if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
@@ -105,12 +108,66 @@ try {
     await mobile.locator('main h1').waitFor();
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
   }
+  async function assertFits(page, context) {
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, context);
+  }
+
+  for (const page of [desktop, mobile]) {
+    await page.goto(base + '/nodes/local-master');
+    await page.getByRole('heading', { name: 'Node details' }).waitFor();
+    assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
+    await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Custom Public Domain / Endpoint IP' }).waitFor();
+    await assertFits(page, 'node network');
+    await page.getByRole('button', { name: 'Hardware & Benchmark' }).click();
+    await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
+    await assertFits(page, 'node hardware');
+
+    await page.goto(base + '/nodes/worker-1');
+    await page.getByRole('heading', { name: 'Boreal' }).waitFor();
+    await page.getByRole('button', { name: 'Create LXD Container' }).click();
+    const form = page.getByRole('dialog', { name: 'Create LXD Container Wizard' });
+    await form.getByRole('button', { name: 'Select node Boreal', pressed: true }).waitFor();
+    await page.keyboard.press('Escape');
+
+    await page.goto(base + '/lxds/local-master/db-stage');
+    await page.getByRole('heading', { name: 'Instance details' }).waitFor();
+    await page.getByRole('button', { name: 'Configuration & Limits' }).click();
+    await page.locator('#config-ram').waitFor();
+    await assertFits(page, 'instance settings');
+    await page.getByRole('button', { name: /Snapshots/ }).click();
+    await page.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
+    await assertFits(page, 'instance snapshots');
+
+    await page.goto(base + '/settings');
+    await page.getByRole('button', { name: 'Timezone & Region' }).click();
+    await page.getByRole('heading', { name: 'Global Timezone Configuration' }).waitFor();
+    await assertFits(page, 'timezone settings');
+
+    await page.goto(base + '/templates');
+    await page.getByRole('button', { name: 'Cloud-Init Bootstrap Templates' }).click();
+    await page.getByRole('heading', { name: 'Cloud-Init Bootstrap Templates' }).waitFor();
+    await assertFits(page, 'template catalog');
+
+    await page.goto(base + '/logs');
+    await page.getByRole('heading', { name: 'web-prod' }).waitFor();
+    await page.getByLabel('Action Event').selectOption('LAUNCH_LXD');
+    await assertFits(page, 'audit timeline');
+
+    await page.goto(base + '/monitoring');
+    await page.getByRole('button', { name: 'Show Containers (2)' }).click();
+    await page.getByRole('button', { name: 'Hide LXD Containers' }).waitFor();
+    await assertFits(page, 'expanded monitoring');
+  }
+
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');
   await login.locator('#login-password').waitFor();
   const setup = await makePage({ width: 390, height: 844 }, { auth: false, setup: true });
   await setup.goto(base + '/setup');
   await setup.locator('main h1').waitFor();
+  await setup.getByRole('button', { name: 'Next', exact: true }).click();
+  await setup.locator('[aria-current=step]').getByText('Admin Account').waitFor();
   assert.equal(await setup.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'setup');
   assert.deepEqual(errors, []);
   console.log('Console browser checks passed.');

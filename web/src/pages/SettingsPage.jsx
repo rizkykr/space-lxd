@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
+import { FactPanel, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Select, Input } from '../components/ui/primitives';
 import { Globe, Sliders, Server, Save, AlertTriangle, CheckCircle2, Languages, Palette, Sun, Moon, Monitor } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -120,76 +121,18 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Vertical/Horizontal Tabs Layout Structure */}
-      <div className="console-settings-grid">
-        {/* Responsive Tabs Navigation */}
-        <Card className="console-settings-nav">
-          <button
-            onClick={() => setActiveTab('system')}
-            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'system'
-                ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-            }`}
-          >
-            <Server className="size-4 shrink-0 text-cyan-400" />
-            <span>{t('settings.tabSystem')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('timezone')}
-            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md font-medium text-left transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'timezone'
-                ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-            }`}
-          >
-            <Globe className="size-4 shrink-0 text-primary" />
-            <span>{t('settings.tabTimezone')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('resources')}
-            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'resources'
-                ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-            }`}
-          >
-            <Sliders className="size-4 shrink-0 text-amber-400" />
-            <span>{t('settings.tabResources')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('language')}
-            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'language'
-                ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-            }`}
-          >
-            <Languages className="size-4 shrink-0 text-emerald-400" />
-            <span>{t('settings.languageTitle')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('theme')}
-            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'theme'
-                ? 'bg-secondary text-secondary-foreground font-bold border border-border shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-            }`}
-          >
-            <Palette className="size-4 shrink-0 text-purple-400" />
-            <span>{t('theme.title')}</span>
-          </button>
-        </Card>
-
-        {/* Right Tab Content Panel */}
-        <div className="md:col-span-3">
+      <SectionNavigation label={t('settings.title')} value={activeTab} onChange={setActiveTab} sections={[
+        ['system', t('settings.tabSystem'), Server],
+        ['timezone', t('settings.tabTimezone'), Globe],
+        ['resources', t('settings.tabResources'), Sliders],
+        ['language', t('settings.languageTitle'), Languages],
+        ['theme', t('theme.title'), Palette],
+      ]} />
+      <div className="workspace-settings">
+        <div className={activeTab === 'system' ? 'workspace-layout' : 'workspace-content'}>
           {/* TAB 1: MASTER PUBLIC ENDPOINT & DOMAIN CHECKER */}
-          {activeTab === 'system' && (
-            <Card className="p-6 space-y-5">
+          {activeTab === 'system' && (<>
+            <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Server className="size-5 text-cyan-400" />
@@ -245,26 +188,16 @@ export function SettingsPage() {
                 </div>
               </form>
 
-              {/* System Architecture Info */}
-              <div className="pt-4 border-t border-border space-y-3">
-                <h3 className="text-xs font-bold text-muted-foreground uppercase font-mono tracking-wider">{t('settings.sysArch')}</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono text-xs">
-                  <div className="p-3 bg-background rounded-lg border border-border space-y-1">
-                    <p className="text-[11px] text-muted-foreground uppercase">{t('settings.dbEngine')}</p>
-                    <p className="text-sm font-bold text-emerald-400">{t('settings.dbValue')}</p>
-                  </div>
-                  <div className="p-3 bg-background rounded-lg border border-border space-y-1">
-                    <p className="text-[11px] text-muted-foreground uppercase">{t('settings.agentTunnel')}</p>
-                    <p className="text-sm font-bold text-cyan-400">{t('settings.tunnelValue')}</p>
-                  </div>
-                </div>
-              </div>
             </Card>
-          )}
+            <FactPanel title={t('settings.sysArch')} facts={[
+              [t('settings.dbEngine'), t('settings.dbValue')],
+              [t('settings.agentTunnel'), t('settings.tunnelValue')],
+            ]} />
+          </>)}
 
           {/* TAB 2: TIMEZONE & REGION CONFIGURATION */}
           {activeTab === 'timezone' && (
-            <Card className="p-6 space-y-5">
+            <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Globe className="size-5 text-primary" />
@@ -314,7 +247,7 @@ export function SettingsPage() {
 
           {/* TAB 3: DEFAULT CONTAINER RESOURCES */}
           {activeTab === 'resources' && (
-            <Card className="p-6 space-y-5">
+            <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Sliders className="size-5 text-amber-400" />
@@ -323,10 +256,11 @@ export function SettingsPage() {
                 <p className="text-xs text-muted-foreground">{t('settings.resourcesDesc')}</p>
               </div>
 
-              <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-sans max-w-md">
+              <form onSubmit={handleSaveSettings} className="workspace-resource-form">
                 <div>
-                  <label className="block text-foreground font-medium mb-1">{t('settings.ramLabel')}</label>
+                  <label htmlFor="default-ram">{t('settings.ramLabel')}</label>
                   <Select
+                    id="default-ram"
                     value={settings.default_ram_gb}
                     onChange={e => setSettings({ ...settings, default_ram_gb: e.target.value })}
                   >
@@ -338,8 +272,9 @@ export function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-foreground font-medium mb-1">{t('settings.cpuLabel')}</label>
+                  <label htmlFor="default-cpu">{t('settings.cpuLabel')}</label>
                   <Select
+                    id="default-cpu"
                     value={settings.default_cpu_cores}
                     onChange={e => setSettings({ ...settings, default_cpu_cores: e.target.value })}
                   >
@@ -350,8 +285,9 @@ export function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-foreground font-medium mb-1">{t('settings.diskLabel')}</label>
+                  <label htmlFor="default-disk">{t('settings.diskLabel')}</label>
                   <Select
+                    id="default-disk"
                     value={settings.default_disk_gb}
                     onChange={e => setSettings({ ...settings, default_disk_gb: e.target.value })}
                   >
@@ -362,7 +298,7 @@ export function SettingsPage() {
                   </Select>
                 </div>
 
-                <div className="pt-2 flex justify-end">
+                <div className="workspace-form-actions">
                   <Button type="submit" disabled={loading}>
                     <Save className="size-4 mr-1.5" />
                     <span>{t('settings.saveResources')}</span>
@@ -374,7 +310,7 @@ export function SettingsPage() {
 
           {/* TAB 4: LANGUAGE & LOCALIZATION */}
           {activeTab === 'language' && (
-            <Card className="p-6 space-y-5">
+            <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Languages className="size-5 text-emerald-400" />
@@ -384,48 +320,14 @@ export function SettingsPage() {
               </div>
 
               <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-sans max-w-md">
-                <div className="space-y-3">
-                  <div
-                    onClick={() => {
-                      setSettings({ ...settings, language: 'en' });
-                      setLanguage('en');
-                    }}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                      (settings.language || lang) === 'en'
-                        ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary'
-                        : 'border-border bg-background hover:bg-accent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">🇬🇧</span>
-                      <div>
-                        <div className="font-bold text-foreground">{t('setup.language.english')}</div>
-                        <div className="text-[11px] text-muted-foreground font-mono">English (Default)</div>
-                      </div>
-                    </div>
-                    {(settings.language || lang) === 'en' && <Badge variant="info">Active</Badge>}
-                  </div>
-
-                  <div
-                    onClick={() => {
-                      setSettings({ ...settings, language: 'id' });
-                      setLanguage('id');
-                    }}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                      (settings.language || lang) === 'id'
-                        ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary'
-                        : 'border-border bg-background hover:bg-accent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">🇮🇩</span>
-                      <div>
-                        <div className="font-bold text-foreground">{t('setup.language.indonesian')}</div>
-                        <div className="text-[11px] text-muted-foreground font-mono">Bahasa Indonesia</div>
-                      </div>
-                    </div>
-                    {(settings.language || lang) === 'id' && <Badge variant="info">Active</Badge>}
-                  </div>
+                <div className="workspace-choice-grid">
+                  {['en', 'id'].map(value => (
+                    <button key={value} type="button" aria-pressed={(settings.language || lang) === value}
+                      onClick={() => { setSettings({ ...settings, language: value }); setLanguage(value); }}>
+                      <Languages aria-hidden="true" />
+                      <strong>{t(value === 'en' ? 'setup.language.english' : 'setup.language.indonesian')}</strong>
+                    </button>
+                  ))}
                 </div>
 
                 <div className="pt-2 flex justify-end">
@@ -440,7 +342,7 @@ export function SettingsPage() {
 
           {/* TAB 5: THEME & APPEARANCE */}
           {activeTab === 'theme' && (
-            <Card className="p-6 space-y-5">
+            <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
                 <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Palette className="size-5 text-purple-400" />
@@ -450,75 +352,15 @@ export function SettingsPage() {
               </div>
 
               <form onSubmit={handleSaveSettings} className="space-y-4 text-xs font-sans max-w-md">
-                <div className="space-y-3">
-                  <div
-                    onClick={() => {
-                      setSettings({ ...settings, theme: 'system' });
-                      setTheme('system');
-                    }}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                      (settings.theme || theme) === 'system'
-                        ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary'
-                        : 'border-border bg-background hover:bg-accent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="size-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-                        <Monitor className="size-4" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-foreground">{t('theme.system')}</div>
-                        <div className="text-[11px] text-muted-foreground">{t('theme.systemDesc')}</div>
-                      </div>
-                    </div>
-                    {(settings.theme || theme) === 'system' && <Badge variant="info">Active</Badge>}
-                  </div>
-
-                  <div
-                    onClick={() => {
-                      setSettings({ ...settings, theme: 'dark' });
-                      setTheme('dark');
-                    }}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                      (settings.theme || theme) === 'dark'
-                        ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary'
-                        : 'border-border bg-background hover:bg-accent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="size-8 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center text-yellow-400">
-                        <Moon className="size-4" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-foreground">{t('theme.dark')}</div>
-                        <div className="text-[11px] text-muted-foreground">{t('theme.darkDesc')}</div>
-                      </div>
-                    </div>
-                    {(settings.theme || theme) === 'dark' && <Badge variant="info">Active</Badge>}
-                  </div>
-
-                  <div
-                    onClick={() => {
-                      setSettings({ ...settings, theme: 'light' });
-                      setTheme('light');
-                    }}
-                    className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                      (settings.theme || theme) === 'light'
-                        ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary'
-                        : 'border-border bg-background hover:bg-accent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="size-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500">
-                        <Sun className="size-4" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-foreground">{t('theme.light')}</div>
-                        <div className="text-[11px] text-muted-foreground">{t('theme.lightDesc')}</div>
-                      </div>
-                    </div>
-                    {(settings.theme || theme) === 'light' && <Badge variant="info">Active</Badge>}
-                  </div>
+                <div className="workspace-choice-grid">
+                  {[['system', Monitor], ['light', Sun], ['dark', Moon]].map(([value, Icon]) => (
+                    <button key={value} type="button" aria-pressed={(settings.theme || theme) === value}
+                      onClick={() => { setSettings({ ...settings, theme: value }); setTheme(value); }}>
+                      <Icon aria-hidden="true" />
+                      <strong>{t(`theme.${value}`)}</strong>
+                      <span>{t(`theme.${value}Desc`)}</span>
+                    </button>
+                  ))}
                 </div>
 
                 <div className="pt-2 flex justify-end">

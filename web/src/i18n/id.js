@@ -1,6 +1,9 @@
 // Indonesian dictionary.
 export const id = {
   'console.overviewNav': 'Ringkasan',
+  'console.nodeFacts': 'Detail node',
+  'console.instanceFacts': 'Detail instance',
+  'console.networkSection': 'Jaringan',
   'console.navigation': 'Navigasi',
   'console.skip': 'Lewati ke konten',
   'console.overview': 'Ringkasan klaster',

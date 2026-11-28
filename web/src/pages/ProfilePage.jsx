@@ -40,7 +40,7 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="console-page max-w-2xl">
+    <div className="console-page">
       <div>
         <h1 className="console-page-title">
           {t('profile.title')}
@@ -48,71 +48,73 @@ export function ProfilePage() {
         <p className="console-page-description">{t('profile.subtitle')}</p>
       </div>
 
-      <Card className="flex flex-col gap-6 p-4 sm:p-6">
-        <div className="flex items-center gap-4 border-b border-border pb-5">
-          <div className="size-14 rounded-2xl bg-primary text-primary-foreground font-bold text-xl flex items-center justify-center shadow">
-            {user?.username ? user.username[0].toUpperCase() : 'A'}
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-foreground">{user?.username || 'admin'}</h2>
-            <p className="text-xs font-mono text-primary">{t('profile.role')}</p>
-          </div>
-        </div>
+      <div className="workspace-layout">
+        <section className="workspace-content">
+          <Card className="workspace-panel">
+            <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Key className="size-4 text-primary" />
+                <span>{t('profile.changePassword')}</span>
+              </h3>
 
-        <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Key className="size-4 text-primary" />
-            <span>{t('profile.changePassword')}</span>
-          </h3>
+              {statusMsg.text && (
+                <div className={`p-3 rounded-md flex items-center gap-2 font-mono ${statusMsg.type === 'success' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-destructive/10 text-destructive border border-destructive/30'}`}>
+                  {statusMsg.type === 'success' ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
+                  <span>{statusMsg.text}</span>
+                </div>
+              )}
 
-          {statusMsg.text && (
-            <div className={`p-3 rounded-md flex items-center gap-2 font-mono ${statusMsg.type === 'success' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-destructive/10 text-destructive border border-destructive/30'}`}>
-              {statusMsg.type === 'success' ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
-              <span>{statusMsg.text}</span>
+              <Field>
+                <FieldLabel htmlFor="old_password">{t('profile.currentPassword')}</FieldLabel>
+                <Input
+                  id="old_password"
+                  autoComplete="current-password"
+                  type="password"
+                  value={passForm.old_password}
+                  onChange={(e) => setPassForm({ ...passForm, old_password: e.target.value })}
+                  required
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="new_password">{t('profile.newPassword')}</FieldLabel>
+                <Input
+                  id="new_password"
+                  autoComplete="new-password"
+                  type="password"
+                  value={passForm.new_password}
+                  onChange={(e) => setPassForm({ ...passForm, new_password: e.target.value })}
+                  required
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="confirm_password">{t('profile.confirmPassword')}</FieldLabel>
+                <Input
+                  id="confirm_password"
+                  autoComplete="new-password"
+                  type="password"
+                  value={passForm.confirm_password}
+                  onChange={(e) => setPassForm({ ...passForm, confirm_password: e.target.value })}
+                  required
+                />
+              </Field>
+
+              <Button type="submit">
+                {t('profile.updatePassword')}
+              </Button>
+            </form>
+          </Card>
+        </section>
+        <aside className="workspace-aside">
+          <Card className="workspace-panel">
+            <div className="workspace-account">
+              <span className="console-avatar" aria-hidden="true">{(user?.username || 'A')[0].toUpperCase()}</span>
+              <div><h2>{user?.username || 'admin'}</h2><p>{t('profile.role')}</p></div>
             </div>
-          )}
-
-          <Field>
-            <FieldLabel htmlFor="old_password">{t('profile.currentPassword')}</FieldLabel>
-            <Input
-              id="old_password"
-              autoComplete="current-password"
-              type="password"
-              value={passForm.old_password}
-              onChange={(e) => setPassForm({ ...passForm, old_password: e.target.value })}
-              required
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="new_password">{t('profile.newPassword')}</FieldLabel>
-            <Input
-              id="new_password"
-              autoComplete="new-password"
-              type="password"
-              value={passForm.new_password}
-              onChange={(e) => setPassForm({ ...passForm, new_password: e.target.value })}
-              required
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="confirm_password">{t('profile.confirmPassword')}</FieldLabel>
-            <Input
-              id="confirm_password"
-              autoComplete="new-password"
-              type="password"
-              value={passForm.confirm_password}
-              onChange={(e) => setPassForm({ ...passForm, confirm_password: e.target.value })}
-              required
-            />
-          </Field>
-
-          <Button type="submit">
-            {t('profile.updatePassword')}
-          </Button>
-        </form>
-      </Card>
+          </Card>
+        </aside>
+      </div>
     </div>
   );
 }

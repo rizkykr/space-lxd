@@ -31,15 +31,15 @@ export function LoginPage({ onLoginSuccess }) {
 
   return (
     <AuthLayout>
-      <Card className="console-signin">
-        <div className="flex flex-col gap-2">
+      <Card className="workspace-signin">
+        <header className="workspace-signin-heading">
           <h1 className="console-auth-title">
             {t('auth.login.title')}
           </h1>
           <p className="text-sm text-muted-foreground">
             {t('auth.login.subtitle')}
           </p>
-        </div>
+        </header>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           {error && (

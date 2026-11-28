@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
+import { SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Input, Textarea } from '../components/ui/primitives';
 import { Key, Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function SSHKeysAndTemplatesPage() {
   const { t } = useI18n();
+  const [section, setSection] = useState('keys');
   const [sshKeys, setSshKeys] = useState([]);
   const [keyForm, setKeyForm] = useState({ name: '', public_key: '' });
   const [loading, setLoading] = useState(false);
@@ -61,70 +63,86 @@ export function SSHKeysAndTemplatesPage() {
         <p className="console-page-description">{t('keys.subtitle')}</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="p-5 space-y-4">
-          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Key className="size-4 text-amber-400" />
-            <span>{t('keys.manage')}</span>
-          </h2>
+      <SectionNavigation label={t('keys.title')} value={section} onChange={setSection} sections={[
+        ['keys', t('keys.manage'), Key],
+        ['templates', t('keys.templates'), Sparkles],
+      ]} />
+      <div hidden={section !== 'keys'}>
+        <div className="workspace-layout">
+          <section className="workspace-content">
+            <Card className="workspace-panel">
+              <div className="space-y-2 pt-2">
+                <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono">
+                  {t('keys.registered', { n: sshKeys.length })}
+                </h3>
+                {sshKeys.length === 0 ? (
+                  <p className="text-xs font-mono text-muted-foreground italic">{t('keys.noKeys')}</p>
+                ) : (
+                  sshKeys.map(k => (
+                    <div key={k.id} className="p-3 bg-background border border-border rounded-md flex items-center justify-between text-xs font-mono">
+                      <div>
+                        <p className="text-foreground font-bold">{k.name}</p>
+                        <p className="text-[10px] text-muted-foreground break-all">{k.public_key}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
+                        <button title="Remove key" className="text-destructive text-[10px] hover:underline"
+                          onClick={async () => { await fetch(`/api/ssh-keys?id=${k.id}`, { method: 'DELETE' }); fetchKeys(); }}>✕</button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </Card>
+          </section>
+          <aside className="workspace-aside">
+            <Card className="workspace-panel">
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Key className="size-4 text-amber-400" />
+                <span>{t('keys.manage')}</span>
+              </h2>
 
-          <form onSubmit={handleAddKey} className="space-y-3 text-xs font-mono">
-            <div>
-              <label className="block text-muted-foreground mb-1">{t('keys.labelName')}</label>
-              <Input
-                type="text"
-                placeholder="dev-laptop-key"
-                value={keyForm.name}
-                onChange={e => setKeyForm({ ...keyForm, name: e.target.value })}
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-muted-foreground mb-1">{t('keys.publicKey')}</label>
-              <Textarea
-                rows="3"
-                placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."
-                value={keyForm.public_key}
-                onChange={e => setKeyForm({ ...keyForm, public_key: e.target.value })}
-                required
-              />
-            </div>
-            <Button type="submit" disabled={loading}>
-              {t('keys.addKey')}
-            </Button>
-          </form>
-
-          <div className="space-y-2 pt-2">
-            <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono">
-              {t('keys.registered', { n: sshKeys.length })}
-            </h3>
-            {sshKeys.length === 0 ? (
-              <p className="text-xs font-mono text-muted-foreground italic">{t('keys.noKeys')}</p>
-            ) : (
-              sshKeys.map((k, idx) => (
-                <div key={idx} className="p-3 bg-background border border-border rounded-md flex items-center justify-between text-xs font-mono">
-                  <div>
-                    <p className="text-foreground font-bold">{k.name}</p>
-                    <p className="text-[10px] text-muted-foreground truncate max-w-xs">{k.public_key}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
-                    <button title="Remove key" className="text-destructive text-[10px] hover:underline"
-                      onClick={async () => { await fetch(`/api/ssh-keys?id=${k.id}`, { method: 'DELETE' }); fetchKeys(); }}>✕</button>
-                  </div>
+              <form onSubmit={handleAddKey} className="space-y-3 text-xs font-mono">
+                <div>
+                  <label htmlFor="ssh-key-name">{t('keys.labelName')}</label>
+                  <Input
+                    id="ssh-key-name"
+                    type="text"
+                    placeholder="dev-laptop-key"
+                    value={keyForm.name}
+                    onChange={e => setKeyForm({ ...keyForm, name: e.target.value })}
+                    required
+                  />
                 </div>
-              ))
-            )}
-          </div>
-        </Card>
+                <div>
+                  <label htmlFor="ssh-key-value">{t('keys.publicKey')}</label>
+                  <Textarea
+                    id="ssh-key-value"
+                    rows="3"
+                    placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."
+                    value={keyForm.public_key}
+                    onChange={e => setKeyForm({ ...keyForm, public_key: e.target.value })}
+                    required
+                  />
+                </div>
+                <Button type="submit" disabled={loading}>
+                  {t('keys.addKey')}
+                </Button>
+              </form>
 
-        <Card className="p-5 space-y-4">
+            </Card>
+          </aside>
+        </div>
+      </div>
+
+      <div hidden={section !== 'templates'}>
+        <Card className="workspace-panel">
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Sparkles className="size-4 text-primary" />
             <span>{t('keys.templates')}</span>
           </h2>
 
-          <div className="space-y-3">
+          <div className="workspace-template-grid">
             {templates.map((tpl, i) => (
               <div key={i} className="p-4 bg-background border border-border rounded-md space-y-2">
                 <div className="flex items-center justify-between">

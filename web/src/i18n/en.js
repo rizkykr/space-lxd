@@ -1,6 +1,9 @@
 // English dictionary — default language.
 export const en = {
   'console.overviewNav': 'Overview',
+  'console.nodeFacts': 'Node details',
+  'console.instanceFacts': 'Instance details',
+  'console.networkSection': 'Network',
   'console.navigation': 'Navigation',
   'console.skip': 'Skip to content',
   'console.overview': 'Cluster overview',

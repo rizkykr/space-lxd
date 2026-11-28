@@ -10,7 +10,7 @@ import { useFocusTrap } from '../../utils/useFocusTrap';
 import { getImageVersions } from '../../utils/imageVersions';
 import { useI18n } from '../../i18n';
 
-export function CreateLXDModal({ nodes, onClose, addToast }) {
+export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
   const navigate = useNavigate();
   const dialogRef = useRef(null);
   const nameRef = useRef(null);
@@ -34,7 +34,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   const [storagePools, setStoragePools] = useState([]);
   const [networks, setNetworks] = useState([]);
   const [form, setForm] = useState({
-    node_id: nodes[0]?.id || 'local-master',
+    node_id: initialNodeId || nodes[0]?.id || 'local-master',
     name: '',
     type: 'container',
     image: 'ubuntu:lts',

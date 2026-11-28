@@ -19,7 +19,7 @@ export function ProtectedLayout() {
   const [connected, setConnected] = useState(false);
   const navigationRef = useRef(null);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
-  const [showCreateLXDModal, setShowCreateLXDModal] = useState(false);
+  const [createTarget, setCreateTarget] = useState(null);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useFocusTrap(navigationRef, mobileNavOpen);
@@ -139,7 +139,7 @@ export function ProtectedLayout() {
               connected,
               addToast,
               onOpenAddNode: handleOpenAddNode,
-              onOpenCreateLXD: () => setShowCreateLXDModal(true)
+              onOpenCreateLXD: (nodeId) => setCreateTarget(typeof nodeId === 'string' ? nodeId : '')
             }}
           >
             <Outlet />
@@ -174,10 +174,11 @@ export function ProtectedLayout() {
         <AddNodeModal joinTokenData={joinTokenData} nodes={nodes} onClose={() => setShowAddNodeModal(false)} />
       )}
 
-      {showCreateLXDModal && (
+      {createTarget !== null && (
         <CreateLXDModal
           nodes={nodes}
-          onClose={() => setShowCreateLXDModal(false)}
+          initialNodeId={createTarget}
+          onClose={() => setCreateTarget(null)}
           addToast={addToast}
         />
       )}

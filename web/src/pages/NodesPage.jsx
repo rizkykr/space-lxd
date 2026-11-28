@@ -56,19 +56,19 @@ export function NodesPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="workspace-node-list">
         {nodes.map(node => {
           const lxdsCount = (node.instances || []).length;
           const isEditing = editingNodeId === node.id;
           const isLoading = loadingNodeId === node.id;
 
           return (
-            <Card key={node.id} className="console-node-card">
-              <div className="console-node-top">
+            <Card key={node.id} className="workspace-node">
+              <div className="workspace-node-state">
                 <span className="console-metric-icon"><Server aria-hidden="true" /></span>
                 <Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge>
               </div>
-              <div className="flex items-start justify-between">
+              <div className="workspace-node-identity">
                 <div className="flex-1 min-w-0 mr-2" onClick={(e) => isEditing && e.stopPropagation()}>
                   {isEditing ? (
                     <div className="flex items-center gap-1.5">
@@ -114,13 +114,13 @@ export function NodesPage() {
                 {node.is_master ? <Badge variant="info">{t('common.master')}</Badge> : <Badge variant="secondary">{t('common.worker')}</Badge>}
               </div>
 
-              <div className="console-node-details">
+              <div className="workspace-node-specs">
                 <div className="flex justify-between"><span>{t('nodes.osDistro')}:</span><span className="font-bold">{node.os_name || '—'}</span></div>
                 <div className="flex justify-between"><span>{t('nodes.uptime')}:</span><span className="text-muted-foreground">{node.uptime || '0m'}</span></div>
                 <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount} containers</span></div>
               </div>
 
-              <Button variant="outline" className="w-full" onClick={(e) => { e.stopPropagation(); navigate({ to: `/nodes/${node.id}` }); }}>
+              <Button variant="outline" className="workspace-node-action" onClick={(e) => { e.stopPropagation(); navigate({ to: `/nodes/${node.id}` }); }}>
                 <Layers className="size-3.5 mr-1.5" />
                 <span>{t('nodes.manageLxd', { n: lxdsCount })}</span>
               </Button>

@@ -256,56 +256,18 @@ export function SetupPage({ onSetupComplete }) {
           </div>
         </div>
 
-        {/* Stepper Progress Bar */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="text-primary font-bold">
-              {t('setup.stepIndicator', { current: step, total: totalSteps })}
-            </span>
-            <span className="text-muted-foreground">{stepTitles[step - 1]}</span>
-          </div>
-
-          <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden flex">
-            {Array.from({ length: totalSteps }).map((_, i) => (
-              <div
-                key={i}
-                className={`h-full flex-1 transition-all duration-300 ${
-                  i + 1 <= step ? 'bg-primary' : 'bg-transparent'
-                }`}
-              />
+        <div className="workspace-setup">
+          <nav aria-label={t('setup.wizard.title')} className="workspace-setup-steps">
+            <p>{t('setup.stepIndicator', { current: step, total: totalSteps })}</p>
+            {stepTitles.map((title, index) => (
+              <button key={title} type="button" aria-current={index + 1 === step ? 'step' : undefined}
+                disabled={index + 1 > step} onClick={() => setStep(index + 1)}>
+                <span aria-hidden="true">{index + 1 < step ? '✓' : index + 1}</span>
+                <span>{title}</span>
+              </button>
             ))}
-          </div>
-
-          <div className="grid grid-cols-6 gap-1 pt-1 font-mono">
-            {stepTitles.map((title, i) => {
-              const stepNum = i + 1;
-              const isCompleted = stepNum < step;
-              const isCurrent = stepNum === step;
-
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => {
-                    if (stepNum < step) setStep(stepNum);
-                  }}
-                  disabled={stepNum > step}
-                  className={`text-center py-1 rounded text-[10px] truncate transition-colors ${
-                    isCurrent
-                      ? 'text-primary font-bold bg-primary/10'
-                      : isCompleted
-                      ? 'text-foreground/80 hover:text-primary cursor-pointer'
-                      : 'text-muted-foreground/40 cursor-not-allowed'
-                  }`}
-                  title={title}
-                >
-                  {isCompleted ? `✓ ${stepNum}` : stepNum}. {title}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
+          </nav>
+          <section className="workspace-setup-content">
         {/* Alert Messages */}
         {errorMsg && (
           <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs font-mono flex items-center gap-2">
@@ -322,7 +284,7 @@ export function SetupPage({ onSetupComplete }) {
         )}
 
         {/* Step Content */}
-        <div className="min-h-[220px] flex flex-col justify-center">
+        <div className="workspace-stack">
           {/* STEP 1: LANGUAGE & THEME */}
           {step === 1 && (
             <div className="space-y-5">
@@ -699,6 +661,8 @@ export function SetupPage({ onSetupComplete }) {
               )}
             </Button>
           )}
+        </div>
+          </section>
         </div>
       </Card>
     </AuthLayout>

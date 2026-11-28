@@ -78,6 +78,7 @@ export function MonitoringPage() {
         </div>
 
         <Select
+          aria-label={t('nav.nodes')}
           value={selectedNodeId}
           onChange={(e) => setSelectedNodeId(e.target.value)}
           className="w-full sm:w-64"
@@ -87,14 +88,15 @@ export function MonitoringPage() {
         </Select>
       </div>
 
-      <div className="space-y-6">
+      <div className="workspace-stack">
         {activeNodes.map(node => {
           const isExpanded = !!expandedNodes[node.id];
           const nodeLXDs = node.instances || [];
 
           return (
-            <Card key={node.id} className="console-monitor-card">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+            <Card key={node.id} className="workspace-monitor">
+              <div className="workspace-monitor-identity">
+              <div className="workspace-stack">
                 <div>
                   <div className="flex items-center gap-3">
                     <span className={`size-3 rounded-full ${node.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
@@ -112,7 +114,8 @@ export function MonitoringPage() {
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              </div>
+              <div className="workspace-monitor-charts">
                 <div className="space-y-2">
                   <div className="flex justify-between text-xs font-mono">
                     <span className="text-foreground font-bold">{t('mon.cpu')}</span>
@@ -125,7 +128,7 @@ export function MonitoringPage() {
                   <div className="flex justify-between text-xs font-mono">
                     <span className="text-foreground font-bold">{t('mon.ram')}</span>
                     <span className="text-purple-400 font-bold">
-                      {(node.ram_used_mb / 1024).toFixed(1)} / {(node.ram_total_mb / 1024).toFixed(1)} GB
+                      {((node.ram_used_mb || 0) / 1024).toFixed(1)} / {((node.ram_total_mb || 0) / 1024).toFixed(1)} GB
                     </span>
                   </div>
                   <SVGSparklineChart points={ramHistory[node.id] || []} color="#a855f7" max={100} height={120} />
@@ -141,7 +144,7 @@ export function MonitoringPage() {
               </div>
 
               {isExpanded && (
-                <div className="pt-4 border-t border-border space-y-3 animate-fade-in">
+                <div className="workspace-monitor-expanded workspace-stack">
                   <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono">
                     {t('mon.containerTelemetry')} ({nodeLXDs.length})
                   </h3>

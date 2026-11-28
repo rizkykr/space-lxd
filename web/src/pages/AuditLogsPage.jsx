@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { createColumnHelper, useTable, flexRender } from '@tanstack/react-table';
-import { createCoreRowModel, createFilteredRowModel } from '@tanstack/table-core';
 import { Card, Badge, Select } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
 
@@ -17,45 +15,7 @@ export function AuditLogsPage() {
 
   const uniqueActions = ['ALL', ...Array.from(new Set(logs.map(l => l.action)))];
 
-  const columnHelper = createColumnHelper();
-  const columns = [
-    columnHelper.accessor('id', {
-      header: t('logs.id'),
-      cell: i => `#${i.getValue()}`,
-    }),
-    columnHelper.accessor('action', {
-      header: t('logs.action'),
-      // Exact match, not the default substring match.
-      filterFn: (row, columnId, filterValue) => row.getValue(columnId) === filterValue,
-      cell: i => <Badge variant="secondary">{i.getValue()}</Badge>,
-    }),
-    columnHelper.accessor('target', {
-      header: t('logs.target'),
-      cell: i => <span className="font-bold text-foreground">{i.getValue()}</span>,
-    }),
-    columnHelper.accessor('detail', {
-      header: t('logs.detail'),
-      cell: i => <span className="text-muted-foreground">{i.getValue() || ''}</span>,
-    }),
-    columnHelper.accessor('created_at', {
-      header: t('logs.timestamp'),
-      cell: i => {
-        const v = i.getValue();
-        return <span className="text-muted-foreground">{v ? new Date(v).toLocaleString() : '—'}</span>;
-      },
-    }),
-  ];
-
-  const table = useTable({
-    data: logs,
-    columns,
-    getCoreRowModel: createCoreRowModel(),
-    getFilteredRowModel: createFilteredRowModel(),
-    state: { columnFilters: filterAction === 'ALL' ? [] : [{ id: 'action', value: filterAction }] },
-    onColumnFiltersChange: () => {},
-  });
-
-  const rows = table.getRowModel().rows;
+  const visibleLogs = filterAction === 'ALL' ? logs : logs.filter(log => log.action === filterAction);
 
   return (
     <div className="console-page">
@@ -68,50 +28,39 @@ export function AuditLogsPage() {
         </div>
 
         <Select
+          aria-label={t('logs.action')}
           value={filterAction}
           onChange={e => setFilterAction(e.target.value)}
           className="w-full sm:w-auto"
         >
           {uniqueActions.map(act => (
             <option key={act} value={act}>
-              {act === 'ALL' ? `🌐 ${t('logs.allActions', { n: logs.length })}` : act}
+              {act === 'ALL' ? t('logs.allActions', { n: logs.length }) : act}
             </option>
           ))}
         </Select>
       </div>
 
-      <Card className="overflow-hidden font-mono text-xs">
-        <div className="console-table-scroll">
-          <table className="console-table">
-            <thead>
-              <tr className="border-b border-border text-[11px] text-muted-foreground uppercase tracking-wider bg-background">
-                {table.getHeaderGroups()[0].headers.map(header => (
-                  <th key={header.id} className="py-3 px-4">
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan="5" className="text-center py-10 text-muted-foreground">
-                    {t('logs.empty')}
-                  </td>
-                </tr>
-              ) : (
-                rows.map(row => (
-                  <tr key={row.id} className="hover:bg-accent/50 transition">
-                    {row.getAllCells().map(cell => (
-                      <td key={cell.id} className="py-3 px-4">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
-                    ))}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      <section aria-label={t('logs.title')} className="workspace-stack">
+        {visibleLogs.length === 0 ? <Card className="workspace-panel">{t('logs.empty')}</Card> : (
+          <ol className="workspace-events">
+            {visibleLogs.map(({ id, action, target, detail, created_at }) => {
+              return (
+                <li key={id} className="workspace-event">
+                  <div className="workspace-event-meta">
+                    <time dateTime={created_at}>{created_at ? new Date(created_at).toLocaleString() : '—'}</time>
+                    <span>#{id}</span>
+                  </div>
+                  <Card className="workspace-event-content">
+                    <div><h2>{target || '—'}</h2><Badge variant="secondary">{action}</Badge></div>
+                    {detail && <p>{detail}</p>}
+                  </Card>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
     </div>
   );
 }
