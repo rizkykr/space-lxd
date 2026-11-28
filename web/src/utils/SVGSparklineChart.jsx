@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useId } from 'react';
 
-export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, height = 130 }) {
+export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, height = 130, label }) {
+  const gradId = useId();
   if (!points || points.length < 2) {
     return <div className="h-32 bg-background/50 rounded-lg flex items-center justify-center text-xs text-muted-foreground font-mono">Telemetry graph initializing...</div>;
   }
@@ -23,13 +24,12 @@ export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, h
 
   const d = `M ${pathCoords.map(c => `${c.x},${c.y}`).join(' L ')}`;
   const areaD = `${d} L ${width - paddingRight},${height - paddingBottom} L ${paddingLeft},${height - paddingBottom} Z`;
-  const gradId = `grad-${color.replace('#', '')}`;
 
   const lastPoint = pathCoords[pathCoords.length - 1];
 
   return (
     <div className="w-full overflow-hidden pt-1">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36">
+      <svg role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} viewBox={`0 0 ${width} ${height}`} className="w-full h-36">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity="0.3" />

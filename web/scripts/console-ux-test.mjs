@@ -7,10 +7,11 @@ const errors = [];
 const base = 'http://console.test';
 const entry = resolve(process.argv[2] ?? 'dist');
 let launchPayload;
+const dashboardSockets = new Map();
 const sample = [{
   id: 'local-master', name: 'Atlas', status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
   ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
-  instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8' }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
+  instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8', ram_used_mb: 128, ram_limit_mb: 1024 }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
 }, { id: 'worker-1', name: 'Boreal', status: 'online', ip: '10.0.0.13', instances: [] }];
 
 async function makePage(viewport, { auth = true, setup = false, theme = 'light' } = {}) {
@@ -26,7 +27,10 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
     }
   }, { auth, theme });
   await page.routeWebSocket('**/ws/**', () => {});
-  await page.routeWebSocket('**/ws/dashboard**', socket => socket.send(JSON.stringify(sample)));
+  await page.routeWebSocket('**/ws/dashboard**', socket => {
+    dashboardSockets.set(page, socket);
+    socket.send(JSON.stringify(sample));
+  });
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
@@ -109,6 +113,30 @@ try {
     await mobile.locator('main h1').waitFor();
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
   }
+  const account = mobile.getByRole('button', { name: 'Account menu' });
+  await account.focus();
+  await mobile.keyboard.press('ArrowDown');
+  await mobile.getByRole('menuitem', { name: 'Logout Account' }).waitFor();
+  await mobile.keyboard.press('Escape');
+  assert.equal(await account.evaluate(el => el === document.activeElement), true);
+  await account.click();
+  await mobile.getByRole('menuitemradio', { name: 'Light Mode' }).click();
+  assert.equal(await mobile.locator('html').evaluate(el => el.classList.contains('dark')), false);
+
+  await desktop.goto(base + '/lxds/local-master/web-prod');
+  await desktop.getByText('128 MB', { exact: true }).waitFor();
+  const updated = structuredClone(sample);
+  updated[0].instances[0].ram_used_mb = 256;
+  dashboardSockets.get(desktop).send(JSON.stringify(updated));
+  const telemetry = desktop.getByRole('img', { name: 'Instance memory' });
+  await telemetry.waitFor();
+  await desktop.getByText('256 MB', { exact: true }).waitFor();
+  assert.ok(await telemetry.locator('path[fill="none"]').getAttribute('d'));
+  updated[0].instances[0].status = 'Stopped';
+  dashboardSockets.get(desktop).send(JSON.stringify(updated));
+  await telemetry.waitFor({ state: 'hidden' });
+  await desktop.getByText('Live memory telemetry is unavailable.').waitFor();
+
   async function assertFits(page, context) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, context);
   }
@@ -175,6 +203,9 @@ try {
     await assertFits(page, 'expanded monitoring');
   }
 
+  await mobile.getByRole('button', { name: 'Account menu' }).click();
+  await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
+  await mobile.waitForURL('**/login');
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');
   await login.locator('#login-password').waitFor();

@@ -12,7 +12,7 @@ import { useI18n } from '../i18n';
 export function LXDDetailPage() {
   const { nodeId, lxdName } = useParams({ strict: false });
   const navigate = useNavigate();
-  const { nodes, addToast } = useOutletContext();
+  const { nodes, connected, addToast } = useOutletContext();
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -30,6 +30,24 @@ export function LXDDetailPage() {
 
   const isRunning = lxdItem?.status?.toLowerCase() === 'running';
   const isFrozen = lxdItem?.status?.toLowerCase() === 'frozen';
+
+  const instanceKey = `${nodeId}/${lxdName}`;
+  const memoryMB = lxdItem?.ram_used_mb;
+  const memoryAvailable = connected && targetNode?.status === 'online' && isRunning && Number.isFinite(memoryMB) && memoryMB > 0;
+  const [memorySeries, setMemorySeries] = useState({ key: '', points: [] });
+  const memoryPoints = memorySeries.key === instanceKey && memoryAvailable ? memorySeries.points : [];
+
+  useEffect(() => {
+    if (!memoryAvailable) {
+      setMemorySeries(previous => previous.points.length ? { key: instanceKey, points: [] } : previous);
+      return;
+    }
+    setMemorySeries(previous => ({
+      key: instanceKey,
+      points: [...(previous.key === instanceKey ? previous.points.slice(-59) : []), lxdItem.ram_used_mb],
+    }));
+  }, [instanceKey, lxdItem, memoryAvailable]);
+
 
   const [configForm, setConfigForm] = useState({
     ram_gb: lxdItem?.ram_limit_mb ? Math.max(1, Math.round(lxdItem.ram_limit_mb / 1024)) : 2,
@@ -437,9 +455,19 @@ export function LXDDetailPage() {
                 </div>
               </Card>
 
-              <Card className="p-5 space-y-3">
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">{t('detail.telemetry')}</h3>
-                <SVGSparklineChart points={[]} color="#a855f7" max={100} height={120} />
+              <Card className="workspace-panel">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2>{t('detail.telemetry')}</h2>
+                    <p className="text-sm text-muted-foreground">{t('console.instanceMemory')}</p>
+                  </div>
+                  {memoryAvailable && <strong className="text-sm tabular-nums">{memoryMB.toLocaleString()} MB</strong>}
+                </div>
+                {memoryPoints.length >= 2 ? (
+                  <SVGSparklineChart points={memoryPoints} color="hsl(var(--primary))"
+                    max={Math.max(lxdItem.ram_limit_mb || 0, ...memoryPoints, 1)} height={120}
+                    label={t('console.instanceMemory')} />
+                ) : <p role="status" className="console-empty">{t(memoryAvailable ? 'console.telemetryWaiting' : 'console.telemetryUnavailable')}</p>}
               </Card>
             </div>
           )}

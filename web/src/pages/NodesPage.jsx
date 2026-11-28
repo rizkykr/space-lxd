@@ -1,19 +1,18 @@
 import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
-import { Plus, Layers, Server, LayoutGrid, List, Search, Edit2, Check, X, Loader2 } from 'lucide-react';
+import { Plus, ArrowRight, Server, LayoutGrid, List, Search, Edit2, Check, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function NodesPage() {
   const { nodes, addToast, onOpenAddNode } = useOutletContext();
-  const navigate = useNavigate();
   const { t } = useI18n();
 
   const [view, setView] = useState(() => localStorage.getItem('space-lxd-node-view') === 'grid' ? 'grid' : 'list');
   const [query, setQuery] = useState('');
   const searchTerm = query.trim().toLowerCase();
-  const filteredNodes = nodes.filter(node => [node.name, node.ip, node.custom_ip_domain].some(value => value?.toLowerCase().includes(searchTerm)));
+  const filteredNodes = nodes.filter(node => !searchTerm || [node.name, node.ip, node.custom_ip_domain].some(value => value?.toLowerCase().includes(searchTerm)));
 
   const [editingNodeId, setEditingNodeId] = useState(null);
   const [editingName, setEditingName] = useState('');
@@ -83,10 +82,7 @@ export function NodesPage() {
 
           return (
             <Card key={node.id} className="workspace-node">
-              <div className="workspace-node-state">
-                <span className="console-metric-icon"><Server aria-hidden="true" /></span>
-                <Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge>
-              </div>
+              <span className="console-metric-icon"><Server aria-hidden="true" /></span>
               <div className="workspace-node-identity">
                 <div className="flex-1 min-w-0 mr-2" onClick={(e) => isEditing && e.stopPropagation()}>
                   {isEditing ? (
@@ -109,8 +105,7 @@ export function NodesPage() {
                   ) : (
                     <div>
                       <div className="flex items-center gap-2 group">
-                        <span className={`size-2.5 rounded-full ${node.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
-                        <h3 className="font-bold text-foreground text-base hover:underline">{node.name}</h3>
+                        <h3 className="font-bold text-foreground"><Link to="/nodes/$nodeId" params={{ nodeId: node.id }} className="hover:underline">{node.name}</Link></h3>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -126,24 +121,19 @@ export function NodesPage() {
                         </Button>
                       </div>
                       <p className="text-xs font-mono text-muted-foreground mt-1 break-all">
-                        IP: {node.custom_ip_domain ? <span className="text-primary font-semibold" title={t('nodes.customDomainActive')}>{node.custom_ip_domain} ({node.ip})</span> : (node.ip || '—')}
+                        {node.custom_ip_domain || node.ip || '—'}
                       </p>
                     </div>
                   )}
                 </div>
-                {node.is_master ? <Badge variant="info">{t('common.master')}</Badge> : <Badge variant="secondary">{t('common.worker')}</Badge>}
               </div>
-
-              <div className="workspace-node-specs">
-                <div className="flex justify-between"><span>{t('nodes.osDistro')}:</span><span className="font-bold">{node.os_name || '—'}</span></div>
-                <div className="flex justify-between"><span>{t('nodes.uptime')}:</span><span className="text-muted-foreground">{node.uptime || '0m'}</span></div>
-                <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount}</span></div>
+              <div className="node-list-meta">
+                <Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge>
+                <span>{t(node.is_master ? 'common.master' : 'common.worker')} · {t('console.nodeWorkloads', { n: lxdsCount })}</span>
               </div>
-
-              <Button variant="outline" className="workspace-node-action" onClick={(e) => { e.stopPropagation(); navigate({ to: `/nodes/${node.id}` }); }}>
-                <Layers className="size-3.5 mr-1.5" />
-                <span>{t('nodes.manageLxd', { n: lxdsCount })}</span>
-              </Button>
+              <Link className="node-list-open" to="/nodes/$nodeId" params={{ nodeId: node.id }} aria-label={t('console.openNode', { name: node.name })}>
+                <ArrowRight aria-hidden="true" />
+              </Link>
             </Card>
           );
         })}

@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from '@tanstack/react-router';
+import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button, Badge } from '../ui/primitives';
 import {
   LogOut, ArrowUpCircle, CheckCircle2, Loader2, X,
-  Sun, Moon, Monitor, Menu, ChevronDown, Check
+  Sun, Moon, Monitor, Menu, ChevronDown, UserRound
 } from 'lucide-react';
+import { Avatar, AvatarFallback } from '../ui/avatar';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
 
@@ -12,27 +17,14 @@ export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleM
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
+  const navigate = useNavigate();
+  const username = user?.username || 'admin';
 
   const [versionInfo, setVersionInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateLogs, setUpdateLogs] = useState([]);
   const [updateSuccess, setUpdateSuccess] = useState(false);
-
-  // Theme dropdown open/close state
-  const [themeDropdownOpen, setThemeDropdownOpen] = useState(false);
-  const themeRef = useRef(null);
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (themeRef.current && !themeRef.current.contains(e.target)) {
-        setThemeDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   useEffect(() => {
     fetchVersionInfo();
@@ -175,83 +167,34 @@ export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleM
             </button>
           )}
 
-          {/* Theme Switcher: Sleek Single Dropdown */}
-          <div className="relative" ref={themeRef}>
-            <button
-              type="button"
-              onClick={() => setThemeDropdownOpen(prev => !prev)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-secondary/50 hover:bg-secondary text-foreground text-xs font-medium transition-colors"
-              title={t('theme.switch')} aria-label={t('theme.switch')} aria-expanded={themeDropdownOpen}
-            >
-              {theme === 'dark' ? (
-                <Moon className="size-3.5 text-primary" />
-              ) : theme === 'light' ? (
-                <Sun className="size-3.5 text-amber-400" />
-              ) : (
-                <Monitor className="size-3.5 text-cyan-400" />
-              )}
-              <span className="hidden sm:inline capitalize font-sans text-xs">
-                {theme === 'system' ? 'Auto' : theme}
-              </span>
-              <ChevronDown className="size-3 text-muted-foreground" />
-            </button>
-
-            {themeDropdownOpen && (
-              <div className="absolute right-0 mt-1.5 w-36 rounded-lg border border-border bg-card p-1 shadow-xl z-50 animate-fade-in text-xs font-sans">
-                <button
-                  type="button"
-                  onClick={() => { setTheme('system'); setThemeDropdownOpen(false); }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md transition-colors ${
-                    theme === 'system' ? 'bg-secondary text-primary font-bold' : 'text-foreground hover:bg-accent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Monitor className="size-3.5 text-cyan-400" />
-                    <span>{t('theme.system')}</span>
-                  </div>
-                  {theme === 'system' && <Check className="size-3 text-primary" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setTheme('dark'); setThemeDropdownOpen(false); }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md transition-colors ${
-                    theme === 'dark' ? 'bg-secondary text-primary font-bold' : 'text-foreground hover:bg-accent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Moon className="size-3.5 text-primary" />
-                    <span>{t('theme.dark')}</span>
-                  </div>
-                  {theme === 'dark' && <Check className="size-3 text-primary" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setTheme('light'); setThemeDropdownOpen(false); }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md transition-colors ${
-                    theme === 'light' ? 'bg-secondary text-primary font-bold' : 'text-foreground hover:bg-accent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Sun className="size-3.5 text-amber-400" />
-                    <span>{t('theme.light')}</span>
-                  </div>
-                  {theme === 'light' && <Check className="size-3 text-primary" />}
-                </button>
-              </div>
-            )}
-          </div>
-
-
-
-          <div className="refine-account-tools">
-            <span className="console-avatar" aria-hidden="true">{(user?.username || 'A').slice(0, 1).toUpperCase()}</span>
-            <span className="text-sm text-foreground font-semibold hidden sm:inline">{user?.username || 'admin'}</span>
-            <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:text-destructive" onClick={onLogout} aria-label={t('header.logout')} title={t('header.logout')}>
-              <LogOut className="size-4" />
-            </Button>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="account-trigger" aria-label={t('console.accountMenu')}>
+                <Avatar><AvatarFallback>{username.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
+                <span className="hidden sm:inline">{username}</span>
+                <ChevronDown data-icon="inline-end" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>{username}</DropdownMenuLabel>
+              <DropdownMenuGroup>
+                <DropdownMenuItem onSelect={() => navigate({ to: '/profile' })}>
+                  <UserRound aria-hidden="true" />{t('nav.profile')}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{t('theme.title')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+                {[['system', Monitor], ['light', Sun], ['dark', Moon]].map(([mode, Icon]) => (
+                  <DropdownMenuRadioItem key={mode} value={mode}><Icon aria-hidden="true" />{t(`theme.${mode}`)}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem data-destructive onSelect={onLogout}><LogOut aria-hidden="true" />{t('header.logout')}</DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 
