@@ -211,7 +211,7 @@ if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; th
 fi
 if ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
   lxc profile device remove default eth0 >/dev/null 2>&1 || true
-  lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
+  lxc profile device add default eth0 nic nictype=bridged parent=lxdbr0 name=eth0
 fi
 
 # ── Best-Performance Tuning: ZFS compression & no swap thrashing ──────────────

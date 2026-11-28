@@ -71,6 +71,13 @@ case "$1 $2" in
         if [ "$5" = "eth0" ] && [ -f "$MOCK_PROFILE_ETH0" ]; then echo "lxdbr0"; exit 0; fi
         exit 1 ;;
       "add default")
+        # The CLI requires the device type as the third positional argument
+        # (lxc profile device add <profile> <device> <type> [key=value...]).
+        case "$6" in
+          "" | *=*)
+            echo "Error: Invalid device type \"$6\": the device type must be specified as the third positional argument" >&2
+            exit 1 ;;
+        esac
         # LXD rejects a root disk device that carries a "source"
         if [ "$5" = "root" ]; then
           for arg in "$@"; do
@@ -212,7 +219,8 @@ run_helper ensure_default_profile 1
 check "ensure_default_profile succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "root disk device was added" "$(grep -q 'profile device add default root disk path=/ pool=default' "$LOG" && echo 0 || echo 1)"
 check "root disk device carries no source" "$(! grep 'profile device add default root' "$LOG" | grep -q 'source=' && echo 0 || echo 1)"
-check "eth0 points to lxdbr0" "$(grep -q 'profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0' "$LOG" && echo 0 || echo 1)"
+check "eth0 points to lxdbr0" "$(grep -q 'profile device add default eth0 nic nictype=bridged parent=lxdbr0 name=eth0' "$LOG" && echo 0 || echo 1)"
+check "the device type is a positional argument" "$(! grep 'profile device add default eth0' "$LOG" | grep -q 'eth0 nictype=' && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: no bridge means no eth0 device =="

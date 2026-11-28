@@ -302,7 +302,7 @@ ensure_default_profile() { # $1 = 1 when the lxdbr0 bridge exists
 
   if [ "$bridge_ready" -eq 1 ] && ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
     lxc profile device remove default eth0 >/dev/null 2>&1 || true
-    lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
+    lxc profile device add default eth0 nic nictype=bridged parent=lxdbr0 name=eth0
   fi
 }
 
