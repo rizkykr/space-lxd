@@ -11,6 +11,8 @@ export const id = {
   'console.noNodesMatch': 'Tidak ada node yang cocok.',
   'console.noNodes': 'Belum ada node.',
   'console.accountMenu': 'Menu akun',
+  'console.nodeRole': 'Peran',
+  'console.nodeSingleWorkload': '{n} instance',
   'console.nodeWorkloads': '{n} instance',
   'console.openNode': 'Buka node {name}',
   'console.instanceMemory': 'Memori instance',

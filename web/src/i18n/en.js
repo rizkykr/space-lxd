@@ -11,6 +11,8 @@ export const en = {
   'console.noNodesMatch': 'No matching nodes.',
   'console.noNodes': 'No nodes available.',
   'console.accountMenu': 'Account menu',
+  'console.nodeRole': 'Role',
+  'console.nodeSingleWorkload': '{n} instance',
   'console.nodeWorkloads': '{n} instances',
   'console.openNode': 'Open node {name}',
   'console.instanceMemory': 'Instance memory',

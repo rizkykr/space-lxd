@@ -148,6 +148,13 @@ try {
     await page.locator('.workspace-node-list[data-view=grid]').waitFor();
     await page.getByRole('searchbox', { name: 'Search nodes' }).fill('Boreal');
     assert.equal(await page.locator('.workspace-node').count(), 1);
+    const listing = page.locator('.workspace-node-list');
+    const widths = await listing.evaluate(grid => ({
+      grid: grid.getBoundingClientRect().width,
+      card: grid.querySelector('.workspace-node').getBoundingClientRect().width,
+    }));
+    if (page === desktop) assert.ok(widths.card < widths.grid * 0.4, 'A single card must occupy one desktop grid column');
+    else assert.ok(Math.abs(widths.card - widths.grid) < 2, 'A mobile grid should use one column');
     await page.reload();
     await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     await layout.getByRole('button', { name: 'List' }).click();

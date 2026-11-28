@@ -75,6 +75,11 @@ export function NodesPage() {
 
       {filteredNodes.length === 0 && <Card className="workspace-panel">{t(searchTerm ? 'console.noNodesMatch' : 'console.noNodes')}</Card>}
       <div className="workspace-node-list" data-view={view}>
+        {view === 'list' && filteredNodes.length > 0 && (
+          <div className="node-list-columns" aria-hidden="true">
+            {['console.host', 'console.address', 'console.status', 'console.nodeRole', 'console.inventory'].map(label => <span key={label}>{t(label)}</span>)}
+          </div>
+        )}
         {filteredNodes.map(node => {
           const lxdsCount = (node.instances || []).length;
           const isEditing = editingNodeId === node.id;
@@ -82,9 +87,9 @@ export function NodesPage() {
 
           return (
             <Card key={node.id} className="workspace-node">
-              <span className="console-metric-icon"><Server aria-hidden="true" /></span>
               <div className="workspace-node-identity">
-                <div className="flex-1 min-w-0 mr-2" onClick={(e) => isEditing && e.stopPropagation()}>
+                <span className="console-metric-icon"><Server aria-hidden="true" /></span>
+                <div className="flex-1 min-w-0" onClick={(e) => isEditing && e.stopPropagation()}>
                   {isEditing ? (
                     <div className="flex items-center gap-1.5">
                       <Input
@@ -120,17 +125,17 @@ export function NodesPage() {
                           <Edit2 className="size-3" />
                         </Button>
                       </div>
-                      <p className="text-xs font-mono text-muted-foreground mt-1 break-all">
-                        {node.custom_ip_domain || node.ip || '—'}
-                      </p>
+
                     </div>
                   )}
                 </div>
               </div>
-              <div className="node-list-meta">
-                <Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge>
-                <span>{t(node.is_master ? 'common.master' : 'common.worker')} · {t('console.nodeWorkloads', { n: lxdsCount })}</span>
-              </div>
+              <dl className="node-list-facts">
+                <div className="node-list-address"><dt>{t('console.address')}</dt><dd>{node.custom_ip_domain || node.ip || '—'}</dd></div>
+                <div><dt>{t('console.status')}</dt><dd><Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge></dd></div>
+                <div><dt>{t('console.nodeRole')}</dt><dd>{t(node.is_master ? 'common.master' : 'common.worker')}</dd></div>
+                <div><dt>{t('console.inventory')}</dt><dd>{view === 'list' ? lxdsCount : t(lxdsCount === 1 ? 'console.nodeSingleWorkload' : 'console.nodeWorkloads', { n: lxdsCount })}</dd></div>
+              </dl>
               <Link className="node-list-open" to="/nodes/$nodeId" params={{ nodeId: node.id }} aria-label={t('console.openNode', { name: node.name })}>
                 <ArrowRight aria-hidden="true" />
               </Link>
