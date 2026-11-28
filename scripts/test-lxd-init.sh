@@ -42,6 +42,11 @@ setup() { # $1 = number of network create attempts that must fail
 #!/bin/bash
 echo "lxc $*" >> "$MOCK_LOG"
 case "$1 $2" in
+  "network get")
+    printf '%s\n' "${MOCK_DNS_CONFIG:-}"
+    exit 0 ;;
+  "network set")
+    exit 0 ;;
   "network show")
     [ -f "$MOCK_NETWORK" ] && exit 0
     exit 1 ;;
@@ -158,6 +163,21 @@ check "dns.mode=none was used" "$(grep -q 'dns.mode=none' "$LOG" && echo 0 || ec
 check "dnsmasq DNS listener was disabled (port=0)" "$(grep -q 'raw.dnsmasq=port=0' "$LOG" && echo 0 || echo 1)"
 check "DHCP still advertises a resolver" "$(grep -q 'dhcp-option=option:dns-server' "$LOG" && echo 0 || echo 1)"
 check "the user is warned" "$(echo "$OUT" | grep -q 'DNS host' && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: rerun refreshes an old DNS resolver on the DHCP-only bridge =="
+setup
+MOCK_DNS_CONFIG=$'port=0\ndhcp-option=option:dns-server,192.0.2.10' \
+  run_helper 'host_dns_resolver() { echo 192.0.2.20,192.0.2.21; }; refresh_bridge_dns'
+check "existing bridge advertises both current IPv4 resolvers" \
+  "$(grep -qF 'dhcp-option=option:dns-server,192.0.2.20,192.0.2.21' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: existing custom dnsmasq settings are preserved =="
+setup
+MOCK_DNS_CONFIG=$'port=0\ndhcp-option=option:dns-server,192.0.2.10\ndhcp-lease-max=50' \
+  run_helper refresh_bridge_dns
+check "custom config is not rewritten" "$(! grep -qF 'network set' "$LOG" && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: every network configuration fails =="

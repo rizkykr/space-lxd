@@ -1,4 +1,5 @@
 import React, { useState, useEffect, Fragment } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input, Select } from '../ui/primitives';
 import {
@@ -11,6 +12,18 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   const navigate = useNavigate();
   const { t } = useI18n();
   const [step, setStep] = useState(1);
+  const [customImage, setCustomImage] = useState(false);
+  const { data: catalog, isPending: loadingCatalog, isError: catalogError } = useQuery({
+    queryKey: ['image-catalog'],
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/images', { signal });
+      if (!response.ok) throw new Error('Unable to load the image catalog');
+      return response.json();
+    },
+    enabled: step === 2,
+    staleTime: 60_000,
+    retry: false,
+  });
   const [sshKeys, setSshKeys] = useState([]);
   const [storagePools, setStoragePools] = useState([]);
   const [networks, setNetworks] = useState([]);
@@ -18,7 +31,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
     node_id: nodes[0]?.id || 'local-master',
     name: '',
     type: 'container',
-    image: 'ubuntu:24.04',
+    image: 'ubuntu:lts',
     ram_gb: 2,
     cpu_cores: 2,
     disk_gb: 20,
@@ -102,6 +115,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
     e.preventDefault();
     if (!form.name.trim()) return addToast('error', t('wizard.nameRequired'));
     if (!/^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$/.test(form.name)) return addToast('error', t('wizard.nameRequired'));
+    if (!form.image.trim()) return addToast('error', t('wizard.imageRequired'));
 
     setIsDeploying(true);
     setDeployLogs([]);
@@ -179,16 +193,14 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
   const handleNext = () => {
     if (step === 1 && !form.name.trim()) return addToast('error', t('wizard.nameRequired'));
+    if (step === 2 && !form.image.trim()) return addToast('error', t('wizard.imageRequired'));
     setStep(Math.min(6, step + 1));
   };
 
-  const imagesList = [
-    { id: 'ubuntu:24.04', title: t('img.ubuntu2404'), icon: '🚀', tag: t('img.tagRecommended'), desc: t('img.descUbuntu24') },
-    { id: 'ubuntu:22.04', title: t('img.ubuntu2204'), icon: '🐧', tag: t('img.tagStable'), desc: t('img.descUbuntu22') },
-    { id: 'images:debian/12', title: t('img.debian12'), icon: '🌀', tag: t('img.tagLightweight'), desc: t('img.descDebian12') },
-    { id: 'images:alpine/edge', title: t('img.alpine'), icon: '🏔️', tag: t('img.tagUltraSmall'), desc: t('img.descAlpine') },
-    { id: 'images:almalinux/9', title: t('img.almalinux9'), icon: '🔴', tag: t('img.tagRhel'), desc: t('img.descAlmaLinux9') }
-  ];
+  const imageAliases = (catalog?.images ?? [])
+    .filter(image => image.type === form.type && image.alias !== 'ubuntu:lts')
+    .map(image => image.alias)
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 
   const appTemplates = [
     { id: 'none', title: t('tpl.clean'), icon: '📦', desc: t('tpl.cleanDesc') },
@@ -461,8 +473,8 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                         <div
                           key={item.id}
                           role="button" tabIndex={0} aria-pressed={form.type === item.id} aria-label={item.title}
-                          onClick={() => setForm({ ...form, type: item.id })}
-                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, type: item.id }); } }}
+                          onClick={() => setForm({ ...form, type: item.id, image: customImage ? form.image : 'ubuntu:lts' })}
+                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, type: item.id, image: customImage ? form.image : 'ubuntu:lts' }); } }}
                           className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                             form.type === item.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                           }`}
@@ -480,61 +492,35 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
                   <div className="space-y-3">
                     <SectionLabel icon={<Rocket className="size-4 text-primary" />}>{t('wizard.os')}</SectionLabel>
-                    <div className="grid grid-cols-1 gap-2.5">
-                      {imagesList.map((img) => (
-                        <div
-                          key={img.id}
-                          role="button" tabIndex={0} aria-pressed={form.image === img.id} aria-label={img.title}
-                          onClick={() => setForm({ ...form, image: img.id })}
-                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, image: img.id }); } }}
-                          className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
-                            form.image === img.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{img.icon}</div>
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-foreground text-sm">{img.title}</span>
-                                <Badge variant={form.image === img.id ? 'info' : 'outline'}>{img.tag}</Badge>
-                              </div>
-                              <p className="text-[11px] text-muted-foreground">{img.desc}</p>
-                            </div>
-                          </div>
-                          {form.image === img.id && <Check className="size-5 text-primary shrink-0" />}
-                        </div>
-                      ))}
-
-                      {/* Custom image */}
-                      <div className={`p-4 rounded-2xl border transition space-y-3 ${!imagesList.some(i => i.id === form.image) ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border bg-background'}`}>
-                        <div className="flex items-center justify-between cursor-pointer" role="button" tabIndex={0} aria-label="Custom image" onClick={() => setForm({ ...form, image: 'images:rockylinux/9' })} onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, image: 'images:rockylinux/9' }); } }}>
-                          <div className="flex items-center gap-3">
-                            <div className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">✨</div>
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-foreground text-sm">{t('wizard.osCustom')}</span>
-                                <Badge variant="outline">{t('img.tagAdvanced')}</Badge>
-                              </div>
-                              <p className="text-[11px] text-muted-foreground">{t('wizard.osCustomDesc')}</p>
-                            </div>
-                          </div>
-                          {!imagesList.some(i => i.id === form.image) && <Check className="size-5 text-primary shrink-0" />}
-                        </div>
-                        {!imagesList.some(i => i.id === form.image) && (
-                          <div className="pt-3 flex items-center gap-2 border-t border-border/50 animate-fade-in">
-                            <span className="text-[11px] text-muted-foreground font-mono">{t('wizard.osCustomHint')}</span>
-                            <Input
-                              type="text"
-                              placeholder={t('wizard.imagePlaceholder')}
-                              value={form.image}
-                              onChange={(e) => setForm({ ...form, image: e.target.value })}
-                              className="h-9 text-xs font-mono flex-1"
-                              autoFocus
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <label className="block space-y-2">
+                      <span>{t('wizard.osVersion')}</span>
+                      <Select
+                        value={customImage ? '__custom__' : form.image}
+                        onChange={(event) => {
+                          const alias = event.target.value;
+                          setCustomImage(alias === '__custom__');
+                          setForm({ ...form, image: alias === '__custom__' ? '' : alias });
+                        }}
+                      >
+                        <option value="ubuntu:lts">{t('wizard.latestUbuntuLTS')}</option>
+                        {imageAliases.map(alias => <option key={alias} value={alias}>{alias}</option>)}
+                        <option value="__custom__">{t('wizard.osCustom')}</option>
+                      </Select>
+                    </label>
+                    {loadingCatalog && <p role="status" className="text-muted-foreground">{t('wizard.imageLoading')}</p>}
+                    {(catalogError || !!catalog?.unavailable_remotes?.length) && (
+                      <p role="status" className="text-foreground">{t('wizard.imageUnavailable')}</p>
+                    )}
+                    {customImage && (
+                      <label className="block space-y-2">
+                        <span>{t('wizard.osCustomHint')}</span>
+                        <Input
+                          placeholder={t('wizard.imagePlaceholder')}
+                          value={form.image}
+                          onChange={event => setForm({ ...form, image: event.target.value })}
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
               )}

@@ -56,6 +56,10 @@ type Server struct {
 	versionInfo *updater.VersionInfo
 	versionAt   time.Time
 
+	imageCatalogMu sync.Mutex
+	imageCatalog   imageCatalogResponse
+	imageCatalogAt time.Time
+
 	authLimiter *auth.RateLimiter
 }
 
@@ -162,6 +166,7 @@ func main() {
 	mux.HandleFunc("/api/nodes/", srv.handleNodeAction)
 	mux.HandleFunc("/api/storage-pools", srv.handleGetStoragePools)
 	mux.HandleFunc("/api/networks", srv.handleGetNetworks)
+	mux.HandleFunc("/api/images", srv.handleImageCatalog)
 	mux.HandleFunc("/api/logs", srv.handleGetAuditLogs)
 	mux.HandleFunc("/api/ssh-keys", srv.handleSSHKeys)
 	mux.HandleFunc("/api/settings", srv.handleSettings)
@@ -1059,7 +1064,7 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 			}
 			img := req.Image
 			if img == "" {
-				img = "ubuntu:24.04"
+				img = "ubuntu:lts"
 			}
 			instType := req.Type
 			if instType == "" {

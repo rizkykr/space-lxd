@@ -15,7 +15,7 @@
 - 🔗 **Hybrid Plug-and-Play Connectivity**: Every host, LXD container, and the dashboard can reach each other over **public IP, LAN, Tailscale, or a custom domain** — the agent automatically probes and picks the reachable path. No public IP is required (Tailscale handles NAT traversal).
 - 🧙 **6-Step LXD Creation Wizard**:
   - Node server selection & auto-slug name.
-  - OS image picker (Ubuntu 24.04/22.04, Debian 12, Alpine, AlmaLinux 9 & custom remote aliases) plus **Container vs Virtual Machine** type.
+  - OS image picker populated from LXD’s `ubuntu:` and `images:` catalogs. Choose a published release, Ubuntu’s latest LTS alias, or a custom remote alias. The list is filtered by container or VM.
   - Hardware specs (RAM, CPU cores, storage quota) with presets & custom inputs, plus **storage pool** and **network bridge** selection.
   - Auto-injection of SSH public keys into `/root/.ssh/authorized_keys`.
   - Cloud-Init app templates (Docker, Nginx, Node.js + PM2, Python).
@@ -38,6 +38,8 @@ Run the following on a Linux server with systemd and a working LXD installation 
 curl -fsSL https://raw.githubusercontent.com/rizkykr/space-lxd/main/install.sh | sudo bash
 ```
 
+Host requirements include systemd, a compatible LXD daemon and kernel, and working DNS. When your distribution has no automatic LXD installation path, install LXD using its supported method first. Guest OS availability depends on the image catalog, CPU architecture, and instance type.
+
 The installer performs these steps:
 1. Detects your distro and installs the **LXD daemon**: on Ubuntu 22.04+ the daemon is the `lxd` snap (installed through the `lxd-installer` wrapper), on Debian and other distros it is the native `lxd` package (`apt` / `dnf` / `yum` / `pacman` / `apk` / `zypper`). The installer verifies the daemon actually answers before continuing.
 2. Auto-configures LXD with **best-performance defaults**: ZFS storage pool (fallback LVM-thin, then dir), ZFS compression, no swap thrashing, and a managed NAT bridge with a unique subnet to avoid cross-node collisions. If the host already owns port 53, the bridge falls back to DHCP-only mode (dnsmasq DNS listener disabled) so installation still completes.
@@ -47,6 +49,16 @@ The installer performs these steps:
 6. Installs the interactive CLI command `space-lxd` at `/usr/local/bin/space-lxd`.
 
 On a fresh installation, the installer prints the dashboard URL and the generated `admin` password. Save the password when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
+
+If an Ubuntu guest reports `Temporary failure resolving`, renew its DHCP lease after updating the host bridge. Check resolution before installing packages:
+
+```bash
+getent hosts archive.ubuntu.com security.ubuntu.com
+apt-get -o APT::Update::Error-Mode=any update
+apt-cache policy speedtest-cli
+```
+
+If DNS works and APT still shows no candidate for `speedtest-cli`, check that the Ubuntu `universe` component is enabled.
 
 > 💡 **No public IP? No problem.** Install [Tailscale](https://tailscale.com) on each host (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`) and access the dashboard at `https://master.ts.net:9090` (or add a MagicDNS cert via `sudo tailscale cert`). The join script auto-detects Tailscale and wires everything together.
 

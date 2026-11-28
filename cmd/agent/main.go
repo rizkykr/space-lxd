@@ -381,7 +381,7 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 			}
 			img := req.Image
 			if img == "" {
-				img = "ubuntu:24.04"
+				img = "ubuntu:lts"
 			}
 			instType := req.Type
 			if instType == "" {

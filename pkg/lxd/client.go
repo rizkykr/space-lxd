@@ -545,20 +545,6 @@ func (c *Client) ResumeInstance(name string) error {
 	return nil
 }
 
-func normalizeImage(img string) string {
-	img = strings.TrimSpace(img)
-	if img == "" {
-		return "ubuntu:24.04"
-	}
-	if strings.HasPrefix(img, "ubuntu:") || strings.HasPrefix(img, "images:") {
-		return img
-	}
-	if strings.Contains(img, ":") {
-		return "images:" + strings.Replace(img, ":", "/", 1)
-	}
-	return img
-}
-
 func GetSystemTimezone() string {
 	if data, err := os.ReadFile("/etc/timezone"); err == nil {
 		tz := strings.TrimSpace(string(data))
@@ -576,104 +562,6 @@ func GetSystemTimezone() string {
 		return loc
 	}
 	return "UTC"
-}
-
-func getImageCandidates(image string) []string {
-	img := strings.TrimSpace(image)
-	if img == "" {
-		return []string{"ubuntu:24.04"}
-	}
-
-	var candidates []string
-	candidates = append(candidates, img)
-
-	if strings.Contains(img, "alpine") {
-		candidates = append(candidates, "images:alpine/edge", "images:alpine/3.24", "images:alpine/3.23", "images:alpine/3.22", "images:alpine/edge/cloud")
-	}
-
-	if strings.HasPrefix(img, "images:") {
-		clean := strings.TrimPrefix(img, "images:")
-		candidates = append(candidates, "images:"+clean)
-		candidates = append(candidates, "images:"+clean+"/cloud")
-
-		parts := strings.Split(clean, "/")
-		if len(parts) > 0 && parts[0] != "" {
-			candidates = append(candidates, "images:"+parts[0]+"/edge")
-			candidates = append(candidates, "images:"+parts[0])
-		}
-	} else if strings.HasPrefix(img, "ubuntu:") {
-		candidates = append(candidates, img)
-	} else {
-		slash := strings.Replace(img, ":", "/", 1)
-		candidates = append(candidates, "images:"+slash)
-		candidates = append(candidates, "images:"+slash+"/cloud")
-
-		parts := strings.Split(slash, "/")
-		if len(parts) > 0 && parts[0] != "" {
-			candidates = append(candidates, "images:"+parts[0]+"/edge")
-			candidates = append(candidates, "images:"+parts[0])
-		}
-		candidates = append(candidates, "ubuntu:"+img)
-	}
-
-	return candidates
-}
-
-func (c *Client) EnsureImageDownloaded(image string) error {
-	return c.EnsureImageDownloadedWithStream(image, nil)
-}
-
-func (c *Client) EnsureImageDownloadedWithStream(image string, logFn func(string)) error {
-	lxcBin := FindLXCBin()
-	candidates := getImageCandidates(image)
-
-	if logFn != nil {
-		logFn(fmt.Sprintf("🔍 Memeriksa cache image lokal pada host untuk '%s'...", image))
-	}
-
-	// Check if already in local host image store
-	out, err := runCmd(lxcBin, "image", "list", "--format", "json")
-	if err == nil {
-		outStr := string(out)
-		for _, cand := range candidates {
-			cleanAlias := strings.TrimPrefix(strings.TrimPrefix(cand, "images:"), "ubuntu:")
-			if cleanAlias != "" && (strings.Contains(outStr, cleanAlias) || strings.Contains(outStr, image)) {
-				if logFn != nil {
-					logFn(fmt.Sprintf("✅ Image '%s' telah tersedia di local cache host.", cand))
-				}
-				return nil
-			}
-		}
-	}
-
-	if logFn != nil {
-		logFn(fmt.Sprintf("📦 Image '%s' belum ada di local cache. Mengunduh dari remote server...", image))
-	}
-
-	// Explicitly copy/pull image from remote server to local storage
-	var lastCopyErr error
-	for _, cand := range candidates {
-		aliasName := strings.ReplaceAll(strings.TrimPrefix(strings.TrimPrefix(cand, "images:"), "ubuntu:"), "/", "-")
-		if logFn != nil {
-			logFn(fmt.Sprintf("⬇️ Executing: %s image copy %s local: --alias %s", lxcBin, cand, aliasName))
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), execTimeout)
-		cmd := exec.CommandContext(ctx, lxcBin, "image", "copy", cand, "local:", "--alias", aliasName)
-		outCopy, errCopy := cmd.CombinedOutput()
-		cancel()
-		if errCopy == nil {
-			if logFn != nil {
-				logFn(fmt.Sprintf("✅ Sukses mengunduh dan meng-cache image '%s' ke local host.", cand))
-			}
-			return nil
-		}
-		lastCopyErr = fmt.Errorf("%s (output: %s)", errCopy.Error(), strings.TrimSpace(string(outCopy)))
-		if logFn != nil {
-			logFn(fmt.Sprintf("⚠️ Candidate '%s' gagal: %s", cand, strings.TrimSpace(string(outCopy))))
-		}
-	}
-
-	return lastCopyErr
 }
 
 type LaunchOptions struct {
@@ -703,7 +591,11 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if !validName(name) {
 		return fmt.Errorf("invalid instance name %q", name)
 	}
-	if strings.TrimSpace(image) != "" && strings.HasPrefix(strings.TrimSpace(image), "-") {
+	image = strings.TrimSpace(image)
+	if image == "" {
+		image = "ubuntu:lts"
+	}
+	if strings.HasPrefix(image, "-") {
 		return fmt.Errorf("invalid image %q", image)
 	}
 	ramGB, cpuCores, diskGB := opts.RAMGB, opts.CPUCores, opts.DiskGB
@@ -720,9 +612,6 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if logFn != nil {
 		logFn(fmt.Sprintf("📡 Connecting to Agent Host Server for launch '%s'...", name))
 	}
-
-	// Step 1: Pre-download / pull image to local host cache if not present
-	_ = c.EnsureImageDownloadedWithStream(image, logFn)
 
 	// Detect Agent Host System Timezone for Global Inheritance
 	nodeTZ := GetSystemTimezone()
@@ -774,7 +663,7 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	}
 
 	args := []string{
-		"launch", "TARGET_IMG_PLACEHOLDER", name,
+		"launch", image, name,
 		"-c", fmt.Sprintf("limits.memory=%dGB", ramGB),
 		"-c", fmt.Sprintf("limits.cpu=%d", cpuCores),
 		"-c", "environment.TZ=" + nodeTZ,
@@ -845,31 +734,25 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		"-c", fmt.Sprintf("user.space_lxd.nesting=%t", opts.Nesting),
 	)
 
-	candidates := getImageCandidates(image)
-	var lastOut string
-
-	for _, cand := range candidates {
-		args[1] = cand
-		cmdStr := fmt.Sprintf("%s launch %s %s -c limits.memory=%dGB -c limits.cpu=%d -c security.nesting=true", lxcBin, cand, name, ramGB, cpuCores)
+	if logFn != nil {
+		logFn(fmt.Sprintf("🚀 Launching '%s' from '%s'...", name, image))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, lxcBin, args...).CombinedOutput()
+	if err == nil {
 		if logFn != nil {
-			logFn(fmt.Sprintf("🚀 Executing: %s", cmdStr))
+			logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
 		}
-
-		out, err := runCmd(lxcBin, args...)
-		lastOut = strings.TrimSpace(out)
-		if err == nil {
-			if logFn != nil {
-				logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
-			}
-			c.postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ)
-			return nil
-		}
-		if logFn != nil && lastOut != "" {
-			logFn(fmt.Sprintf("⚠️ Command output: %s", lastOut))
-		}
-		if !strings.Contains(lastOut, "couldn't be found") && !strings.Contains(lastOut, "not found") {
-			break
-		}
+		c.postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ)
+		return nil
+	}
+	lastOut := strings.TrimSpace(string(out))
+	if ctx.Err() != nil {
+		return fmt.Errorf("launch LXD %q from %q: %w", name, image, ctx.Err())
+	}
+	if lastOut == "" {
+		lastOut = err.Error()
 	}
 
 	if strings.Contains(lastOut, "storage pool") {
