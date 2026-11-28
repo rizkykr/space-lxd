@@ -109,21 +109,19 @@ fi
 # ── Best-Performance Storage Pool (ZFS > LVM-thin > dir, verified) ──────────────
 # Pool dibuat eksplisit (bukan lewat `lxd init --auto`): alur auto ikut
 # membuat bridge dan memundurkan pool kalau bridge gagal start.
+# Tanpa `source=`: LXD membuat file loop sendiri di data directory-nya, sedangkan
+# path loop custom ditolak ("Custom loop file locations are not supported").
 if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
-  POOL_FILE="/var/lib/lxd/space-lxd-pool.img"
-  mkdir -p /var/lib/lxd
   POOL_OK=0
   if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1; then
-    truncate -s 10G "$POOL_FILE"
-    if lxc storage create default zfs source="$POOL_FILE" zfs.pool_name=lxd >/dev/null 2>&1; then
+    if lxc storage create default zfs zfs.pool_name=lxd size=10GiB >/dev/null 2>&1; then
       echo "${CYN}⚙ LXD storage pool: ZFS (best performance).${R}"
       POOL_OK=1
     fi
     lxc storage delete default >/dev/null 2>&1 || true
   fi
   if [ "$POOL_OK" -eq 0 ] && command -v lvcreate >/dev/null 2>&1; then
-    truncate -s 10G "$POOL_FILE"
-    if lxc storage create default lvm source="$POOL_FILE" lvm.vg_name=lxd lvm.thinpool_name=lxd >/dev/null 2>&1; then
+    if lxc storage create default lvm size=10GiB lvm.vg_name=lxd lvm.thinpool_name=lxd >/dev/null 2>&1; then
       echo "${CYN}⚙ LXD storage pool: LVM-thin (copy-on-write).${R}"
       POOL_OK=1
     fi
@@ -140,9 +138,33 @@ if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
   exit 1
 fi
 
-# ── Managed bridge with NAT + DHCP (auto subnet, avoids collisions) ─────────────
-# DNS listener gagal bind kalau host sudah punya resolver di port 53 atau
-# subnet auto sudah dipakai, jadi coba konfigurasi yang lebih sederhana.
+# ── Managed bridge with NAT + DHCP ─────────────────────────────────────────────
+# LXD selalu menjalankan dnsmasq untuk bridge ber-IPv4 dan bind ke
+# <bridge-ip>:53 ("--listen-address"), bahkan dengan dns.mode=none. Kalau host
+# sudah memakai port 53, listener gagal ("Address already in use") dan bridge
+# tidak pernah start -- untuk semua subnet, jadi ganti subnet tidak menolong.
+# Fallback terakhir mematikan listener DNS dnsmasq (port=0) tapi DHCP tetap jalan.
+JOIN_RESOLVER="$(
+  for f in /run/systemd/resolve/resolv.conf /etc/resolv.conf; do
+    ns=$(awk '/^nameserver/ {print $2}' "$f" 2>/dev/null | grep -v '^127\.' | head -1)
+    [ -n "$ns" ] && { echo "$ns"; break; }
+  done
+)"
+JOIN_RESOLVER="${JOIN_RESOLVER:-1.1.1.1}"
+JOIN_DHCP_ONLY="port=0
+dhcp-option=option:dns-server,${JOIN_RESOLVER}"
+
+join_try_network() { # $1 = label, rest = opsi lxc network create
+  local label="$1"
+  shift
+  echo "${CYN}⚡ Constructing managed bridge 'lxdbr0' (${label})...${R}"
+  if lxc network create lxdbr0 "$@" >/dev/null 2>&1; then
+    return 0
+  fi
+  lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  return 1
+}
+
 if lxc network show lxdbr0 >/dev/null 2>&1; then
   if ! command -v ip >/dev/null 2>&1 || ip link show lxdbr0 >/dev/null 2>&1; then
     :
@@ -152,22 +174,29 @@ if lxc network show lxdbr0 >/dev/null 2>&1; then
 fi
 if ! lxc network show lxdbr0 >/dev/null 2>&1; then
   NETWORK_OK=0
-  for NET_OPTS in \
-    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=auto ipv6.nat=true dns.mode=managed" \
-    "ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed" \
-    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none"; do
-    echo "${CYN}⚡ Constructing managed bridge 'lxdbr0' (${NET_OPTS})...${R}"
-    # shellcheck disable=SC2086  # opsi dipecah jadi argumen terpisah
-    if lxc network create lxdbr0 $NET_OPTS >/dev/null 2>&1; then
-      NETWORK_OK=1
-      break
-    fi
-    lxc network delete lxdbr0 >/dev/null 2>&1 || true
-  done
+  join_try_network "auto subnet + managed DNS" \
+    ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed && NETWORK_OK=1
+  if [ "$NETWORK_OK" -ne 1 ]; then
+    join_try_network "fixed subnet + managed DNS" \
+      ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed && NETWORK_OK=1
+  fi
+  if [ "$NETWORK_OK" -ne 1 ]; then
+    echo "${YLW}⚠ Bridge dengan DNS terkelola gagal. Listener di port 53 pada host ini:${R}"
+    command -v ss >/dev/null 2>&1 && ss -ulpn 2>/dev/null | grep -E ':(53)\b' || true
+    join_try_network "auto subnet + DHCP saja (tanpa port 53)" \
+      ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
+      "raw.dnsmasq=${JOIN_DHCP_ONLY}" && NETWORK_OK=1
+  fi
+  if [ "$NETWORK_OK" -ne 1 ]; then
+    join_try_network "fixed subnet + DHCP saja (tanpa port 53)" \
+      ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
+      "raw.dnsmasq=${JOIN_DHCP_ONLY}" && NETWORK_OK=1
+  fi
   if [ "$NETWORK_OK" -ne 1 ]; then
     echo "${RED}✗ Gagal membuat network 'lxdbr0'. Periksa daemon LXD.${R}"
     exit 1
   fi
+  echo "${CYN}⚙ Bridge 'lxdbr0' siap (NAT + DHCP).${R}"
 fi
 
 # Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)

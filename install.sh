@@ -175,17 +175,16 @@ detect_lxd_socket() {
 # Storage pool: ZFS > LVM-thin > dir.
 # Created explicitly instead of through `lxd init --auto`: the auto flow also
 # creates the bridge and rolls the pool back when the bridge cannot start.
+# No `source=` is passed: LXD then creates its own loop file inside its data
+# directory, while a custom path is rejected with
+# "Custom loop file locations are not supported".
 ensure_lxd_storage() {
   if lxc storage list --format=csv 2>/dev/null | grep -q .; then
     return 0
   fi
 
-  local loop="/var/lib/lxd/space-lxd-pool.img"
-  mkdir -p /var/lib/lxd 2>/dev/null || true
-
   if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1; then
-    truncate -s 10G "$loop"
-    if lxc storage create default zfs source="$loop" zfs.pool_name=lxd; then
+    if lxc storage create default zfs zfs.pool_name=lxd size=10GiB; then
       info "LXD storage pool: ZFS (best performance)."
       return 0
     fi
@@ -193,8 +192,7 @@ ensure_lxd_storage() {
   fi
 
   if command -v lvcreate >/dev/null 2>&1; then
-    truncate -s 10G "$loop"
-    if lxc storage create default lvm source="$loop" lvm.vg_name=lxd lvm.thinpool_name=lxd; then
+    if lxc storage create default lvm size=10GiB lvm.vg_name=lxd lvm.thinpool_name=lxd; then
       info "LXD storage pool: LVM-thin (copy-on-write)."
       return 0
     fi
@@ -205,9 +203,46 @@ ensure_lxd_storage() {
   lxc storage create default dir
 }
 
-# Managed bridge with NAT + DHCP. The DNS listener fails to bind when the host
-# already runs a resolver on port 53 or when the auto-picked subnet is taken,
-# so try simpler configurations before giving up.
+# A resolver that containers can reach: the host's real upstream when
+# systemd-resolved only exposes a loopback stub (127.0.0.53).
+host_dns_resolver() {
+  local ns f
+  for f in /run/systemd/resolve/resolv.conf /etc/resolv.conf; do
+    ns="$(awk '/^nameserver/ {print $2}' "$f" 2>/dev/null | grep -v '^127\.' | head -1)"
+    if [ -n "$ns" ]; then
+      echo "$ns"
+      return 0
+    fi
+  done
+  echo "1.1.1.1"
+}
+
+# Report who owns port 53: it is the usual reason the bridge DNS fails.
+show_port_53_holders() {
+  if command -v ss >/dev/null 2>&1; then
+    ss -ulpn 2>/dev/null | grep -E ':(53)\b' || echo "  (tidak ada listener UDP di port 53)"
+  fi
+}
+
+# Create the managed bridge with one configuration; remove it again on failure.
+try_lxd_network() { # $1 = label, rest = lxc network create options
+  local label="$1"
+  shift
+  info "Membuat managed bridge 'lxdbr0' (${label})..."
+  if lxc network create lxdbr0 "$@"; then
+    return 0
+  fi
+  lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  return 1
+}
+
+# Managed bridge with NAT + DHCP.
+#
+# LXD starts dnsmasq for every bridge that has an IPv4 address and binds it to
+# <bridge-ip>:53 ("--listen-address"), even with dns.mode=none. When the host
+# already owns port 53 the listener fails with "Address already in use" and the
+# bridge never starts -- for every subnet, so a different subnet does not help.
+# The last fallbacks disable dnsmasq's DNS listener (port=0) and keep DHCP.
 ensure_lxd_network() {
   if lxc network show lxdbr0 >/dev/null 2>&1; then
     # Keep a working network; a half-created one is recreated.
@@ -217,25 +252,39 @@ ensure_lxd_network() {
     lxc network delete lxdbr0 >/dev/null 2>&1 || true
   fi
 
-  local attempts=(
-    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=auto ipv6.nat=true dns.mode=managed"
-    "ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed"
-    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none"
-  )
-  local attempt
-  for attempt in "${attempts[@]}"; do
-    info "Membuat managed bridge 'lxdbr0' (${attempt})..."
-    # shellcheck disable=SC2086  # the option list is intentionally word-split
-    if lxc network create lxdbr0 $attempt; then
-      case "$attempt" in
-        *dns.mode=none*)
-          warn "Port 53 dipakai resolver host; bridge tanpa DNS terkelola (container memakai DNS host)."
-          ;;
-      esac
-      return 0
-    fi
-    lxc network delete lxdbr0 >/dev/null 2>&1 || true
-  done
+  local resolver
+  resolver="$(host_dns_resolver)"
+
+  if try_lxd_network "auto subnet + managed DNS" \
+      ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed; then
+    return 0
+  fi
+
+  if try_lxd_network "fixed subnet + managed DNS" \
+      ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed; then
+    return 0
+  fi
+
+  warn "Bridge dengan DNS terkelola gagal. Listener di port 53 pada host ini:"
+  show_port_53_holders
+
+  local dhcp_only="port=0
+dhcp-option=option:dns-server,${resolver}"
+
+  if try_lxd_network "auto subnet + DHCP saja (tanpa port 53)" \
+      ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
+      "raw.dnsmasq=${dhcp_only}"; then
+    warn "Bridge memakai DHCP saja (DNS host: ${resolver}); container memakai resolver tersebut."
+    return 0
+  fi
+
+  if try_lxd_network "fixed subnet + DHCP saja (tanpa port 53)" \
+      ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none \
+      "raw.dnsmasq=${dhcp_only}"; then
+    warn "Bridge memakai DHCP saja (DNS host: ${resolver}); container memakai resolver tersebut."
+    return 0
+  fi
+
   return 1
 }
 
@@ -257,20 +306,27 @@ configure_lxd() {
   fi
 
   # ── 2. Managed bridge with NAT + DHCP ────────────────────────────────────────
+  # A missing bridge must not abort the whole install: the daemon and the
+  # storage pool are already usable, only instance networking is missing.
+  local bridge_ready=1
   if ! ensure_lxd_network; then
-    error "Gagal membuat network 'lxdbr0'. Periksa daemon LXD dan journalctl -u snap.lxd.daemon."
+    bridge_ready=0
+    warn "Gagal membuat network 'lxdbr0'. LXD daemon tetap terinstal; perbaiki bridge lalu jalankan ulang installer."
+    warn "Cek: journalctl -u snap.lxd.daemon | tail -30 && lxc network list"
   fi
 
-  # Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)
-  lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
-  lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
+  if [ "$bridge_ready" -eq 1 ]; then
+    # Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)
+    lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
+    lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
+  fi
 
   # ── 3. Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────
   if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
     lxc profile device remove default root >/dev/null 2>&1 || true
     lxc profile device add default root disk path=/ pool=default source=default
   fi
-  if ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
+  if [ "$bridge_ready" -eq 1 ] && ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
     lxc profile device remove default eth0 >/dev/null 2>&1 || true
     lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
   fi
@@ -287,7 +343,11 @@ configure_lxd() {
 
   # ── 6. Self-check ─────────────────────────────────────────────────────────────
   if lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
-    info "Jaringan LXD siap: lxdbr0 (NAT+DHCP+DNS) + default profile eth0 ✓"
+    if lxc network get lxdbr0 dns.mode 2>/dev/null | grep -qx none; then
+      info "Jaringan LXD siap: lxdbr0 (NAT+DHCP, DNS host) + default profile eth0 ✓"
+    else
+      info "Jaringan LXD siap: lxdbr0 (NAT+DHCP+DNS) + default profile eth0 ✓"
+    fi
   else
     warn "Profile 'default' tidak memiliki eth0 di lxdbr0 — container mungkin tanpa jaringan."
   fi

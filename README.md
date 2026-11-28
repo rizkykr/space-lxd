@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/rizkykr/space-lxd/main/install.sh |
 
 The script **fully automates everything (zero manual prerequisites)**:
 1. Detects your distro and installs the **LXD daemon**: on Ubuntu 22.04+ the daemon is the `lxd` snap (installed through the `lxd-installer` wrapper), on Debian and other distros it is the native `lxd` package (`apt` / `dnf` / `yum` / `pacman` / `apk` / `zypper`). The installer verifies the daemon actually answers before continuing.
-2. Auto-configures LXD with **best-performance defaults**: ZFS storage pool (fallback LVM-thin, then dir), ZFS compression, no swap thrashing, and a managed NAT bridge with a unique subnet to avoid cross-node collisions.
+2. Auto-configures LXD with **best-performance defaults**: ZFS storage pool (fallback LVM-thin, then dir), ZFS compression, no swap thrashing, and a managed NAT bridge with a unique subnet to avoid cross-node collisions. If the host already owns port 53, the bridge falls back to DHCP-only mode (dnsmasq DNS listener disabled) so installation still completes.
 3. Creates a dedicated system user `space-lxd` (home: `/var/lib/space-lxd`) with an auto-generated SSH key pair.
 4. Installs the binaries & UI assets (skips compilation when prebuilt binaries are present).
 5. Configures and enables the Systemd service `lxd-manager-master` under the `space-lxd` user.

@@ -119,21 +119,23 @@ check "fixed subnet was tried" "$(grep -q 'ipv4.address=10.10.0.1/24' "$LOG" && 
 check "managed DNS was still requested" "$(grep -q 'dns.mode=managed' "$LOG" && echo 0 || echo 1)"
 cleanup
 
-echo "== Scenario: port 53 is taken, DNS management is disabled =="
+echo "== Scenario: port 53 is taken, dnsmasq DNS is disabled but DHCP stays =="
 MOCK_FAIL_CREATE=2 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
 setup
 run_helper ensure_lxd_network
 check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "dns.mode=none was used" "$(grep -q 'dns.mode=none' "$LOG" && echo 0 || echo 1)"
+check "dnsmasq DNS listener was disabled (port=0)" "$(grep -q 'raw.dnsmasq=port=0' "$LOG" && echo 0 || echo 1)"
+check "DHCP still advertises a resolver" "$(grep -q 'dhcp-option=option:dns-server' "$LOG" && echo 0 || echo 1)"
 check "the user is warned" "$(echo "$OUT" | grep -q 'DNS host' && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: every network configuration fails =="
-MOCK_FAIL_CREATE=3 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+MOCK_FAIL_CREATE=4 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
 setup
 run_helper ensure_lxd_network
 check "ensure_lxd_network fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
-check "all three configurations were tried" "$([ "$(grep -c 'lxc network create' "$LOG")" -eq 3 ] && echo 0 || echo 1)"
+check "all four configurations were tried" "$([ "$(grep -c 'lxc network create' "$LOG")" -eq 4 ] && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: a working bridge already exists =="
@@ -151,6 +153,7 @@ setup
 run_helper ensure_lxd_storage
 check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "a zfs pool was created" "$(grep -q 'lxc storage create default zfs' "$LOG" && echo 0 || echo 1)"
+check "no custom loop file source was used" "$(! grep 'lxc storage create' "$LOG" | grep -q 'source=' && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: only LVM is available =="
@@ -159,6 +162,7 @@ setup
 run_helper ensure_lxd_storage
 check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "an lvm pool was created" "$(grep -q 'lxc storage create default lvm' "$LOG" && echo 0 || echo 1)"
+check "no custom loop file source was used" "$(! grep 'lxc storage create' "$LOG" | grep -q 'source=' && echo 0 || echo 1)"
 cleanup
 
 echo "== Scenario: no accelerated backend, dir is used =="
