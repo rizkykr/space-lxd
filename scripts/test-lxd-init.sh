@@ -180,6 +180,53 @@ MOCK_DNS_CONFIG=$'port=0\ndhcp-option=option:dns-server,192.0.2.10\ndhcp-lease-m
 check "custom config is not rewritten" "$(! grep -qF 'network set' "$LOG" && echo 0 || echo 1)"
 cleanup
 
+echo "== Scenario: host-only Tailscale and loopback DNS are excluded =="
+setup
+printf 'nameserver 100.100.100.100\nnameserver 127.0.0.53\nnameserver 192.0.2.53\n' > "$WORK/resolv.conf"
+run_helper 'host_dns_resolver ./resolv.conf'
+check "only the reachable resolver candidate is advertised" \
+  "$([ "$RC" -eq 0 ] && [ "$OUT" = 192.0.2.53 ] && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: DNS follows a VPN egress without depending on a VPN brand =="
+setup
+printf 'nameserver 192.0.2.53\nnameserver 198.51.100.53\n' > "$WORK/resolv.conf"
+run_helper '
+  ip() {
+    case "$4" in
+      192.0.2.53) echo "192.0.2.53 dev eth0";;
+      *) echo "outbound dev vpn0";;
+    esac
+  }
+  host_dns_resolver ./resolv.conf
+'
+check "the resolver on the VPN egress is selected" \
+  "$([ "$RC" -eq 0 ] && [ "$OUT" = 198.51.100.53 ] && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: active UFW allows bridge DHCP and IPv4 egress =="
+setup
+MOCK_DNS_CONFIG=port=0 run_helper '
+  ufw() {
+    if [ "$1" = status ]; then echo "Status: active"; else echo "ufw $*" >> "$MOCK_LOG"; fi
+  }
+  ip() {
+    if [ "$3" = show ]; then
+      echo "10.173.108.0/24 proto kernel scope link src 10.173.108.1"
+    else
+      echo "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.20"
+    fi
+  }
+  configure_bridge_ufw
+'
+check "DHCP is allowed only on the LXD bridge" \
+  "$(grep -qxF 'ufw allow in on lxdbr0 to 0.0.0.0/0 port 67 proto udp' "$LOG" && echo 0 || echo 1)"
+check "IPv4 forwarding is scoped to the bridge subnet and egress interface" \
+  "$(grep -qxF 'ufw route allow in on lxdbr0 out on eth0 from 10.173.108.0/24 to any' "$LOG" && echo 0 || echo 1)"
+check "DNS input stays closed when the bridge DNS listener is disabled" \
+  "$(! grep -q 'ufw .*port 53' "$LOG" && echo 0 || echo 1)"
+cleanup
+
 echo "== Scenario: every network configuration fails =="
 MOCK_FAIL_CREATE=4 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
 setup

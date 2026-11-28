@@ -144,19 +144,37 @@ fi
 # sudah memakai port 53, listener gagal ("Address already in use") dan bridge
 # tidak pernah start -- untuk semua subnet, jadi ganti subnet tidak menolong.
 # Fallback terakhir mematikan listener DNS dnsmasq (port=0) tapi DHCP tetap jalan.
+# Use the host's current IPv4 egress, including VPNs that carry its default route.
+route_device() {
+  ip -4 route get "$1" | awk '
+    $1 !~ /^(local|broadcast|unreachable|blackhole|prohibit)$/ {
+      for (i = 1; i < NF; i++) if ($i == "dev") { print $(i+1); exit }
+    }
+  '
+}
+
 host_dns_resolver() {
-  local f resolvers
-  for f in /run/systemd/resolve/resolv.conf /etc/resolv.conf; do
+  local f resolver resolvers uplink
+  uplink="$(route_device 1.1.1.1 2>/dev/null)" || uplink=""
+  if [ "$#" -eq 0 ]; then set -- /run/systemd/resolve/resolv.conf /etc/resolv.conf; fi
+  for f in "$@"; do
     [ -r "$f" ] || continue
-    resolvers="$(awk '
-      $1 == "nameserver" && split($2, octet, ".") == 4 && octet[1] != 127 && octet[1] != 0 {
+    resolvers=""
+    while IFS= read -r resolver; do
+      if [ -n "$uplink" ] && [ "$(route_device "$resolver" 2>/dev/null)" != "$uplink" ]; then
+        continue
+      fi
+      if [ -n "$resolvers" ]; then
+        printf '%s,%s\n' "$resolvers" "$resolver"
+        return
+      fi
+      resolvers="$resolver"
+    done < <(awk '
+      $1 == "nameserver" && $2 != "100.100.100.100" && split($2, octet, ".") == 4 && octet[1] != 127 && octet[1] != 0 {
         for (i = 1; i <= 4; i++) if (octet[i] !~ /^[0-9]+$/ || octet[i] > 255) next
-        if (!seen[$2]++) {
-          printf "%s%s", count ? "," : "", $2
-          if (++count == 2) exit
-        }
+        if (!seen[$2]++) print $2
       }
-    ' "$f")"
+    ' "$f")
     if [ -n "$resolvers" ]; then
       printf '%s\n' "$resolvers"
       return
@@ -180,6 +198,28 @@ dhcp-option=option:dns-server,$(host_dns_resolver)"
       ;;
   esac
 }
+
+configure_bridge_ufw() {
+  local status subnet uplink dns gateway
+  command -v ufw >/dev/null || return 0
+  status="$(LC_ALL=C ufw status)" || return 1
+  [[ "$status" == 'Status: active'* ]] || return 0
+
+  subnet="$(ip -4 route show dev lxdbr0 scope link | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ {print $1; exit}')"
+  uplink="$(route_device 1.1.1.1)" || return 1
+  [ -n "$subnet" ] && [ -n "$uplink" ] && [ "$uplink" != lxdbr0 ] || return 1
+  dns="$(lxc network get lxdbr0 raw.dnsmasq)" || return 1
+
+  ufw allow in on lxdbr0 to 0.0.0.0/0 port 67 proto udp || return 1
+  if ! grep -qx 'port=0' <<< "$dns"; then
+    gateway="$(lxc network get lxdbr0 ipv4.address)" || return 1
+    [ -n "$gateway" ] || return 1
+    ufw allow in on lxdbr0 from "$subnet" to "${gateway%/*}" port 53 || return 1
+  fi
+  ufw route allow in on lxdbr0 out on "$uplink" from "$subnet" to any || return 1
+  printf '  UFW permits LXD DHCP and outbound IPv4 via %s.\n' "$uplink"
+}
+
 
 JOIN_RESOLVER="$(host_dns_resolver)"
 JOIN_DHCP_ONLY="port=0
@@ -234,6 +274,10 @@ fi
 lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
 lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
 refresh_bridge_dns || echo "${YLW}⚠ Gagal memperbarui DNS DHCP lxdbr0.${R}" >&2
+if ! configure_bridge_ufw; then
+  echo "${RED}Could not configure UFW for LXD DHCP and outbound IPv4.${R}" >&2
+  exit 1
+fi
 
 # ── Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────────
 # Root disk device: pool wajib, "source" tidak boleh diisi (LXD menolaknya).
