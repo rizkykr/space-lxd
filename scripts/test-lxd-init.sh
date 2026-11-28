@@ -64,6 +64,28 @@ case "$1 $2" in
     exit 1 ;;
   "storage delete")
     rm -f "$MOCK_POOL"; exit 0 ;;
+  "profile device")
+    case "$3 $4" in
+      "get default")
+        if [ "$5" = "root" ] && [ -f "$MOCK_PROFILE_ROOT" ]; then echo "default"; exit 0; fi
+        if [ "$5" = "eth0" ] && [ -f "$MOCK_PROFILE_ETH0" ]; then echo "lxdbr0"; exit 0; fi
+        exit 1 ;;
+      "add default")
+        # LXD rejects a root disk device that carries a "source"
+        if [ "$5" = "root" ]; then
+          for arg in "$@"; do
+            case "$arg" in
+              source=*)
+                echo "Error: Device validation failed for \"root\": Root disk entry may not have a \"source\" property set" >&2
+                exit 1 ;;
+            esac
+          done
+          touch "$MOCK_PROFILE_ROOT"
+        fi
+        if [ "$5" = "eth0" ]; then touch "$MOCK_PROFILE_ETH0"; fi
+        exit 0 ;;
+    esac
+    exit 0 ;;
 esac
 exit 0
 EOF
@@ -86,16 +108,17 @@ EOF
   export MOCK_LOG="$LOG" MOCK_ATTEMPTS="${WORK}/attempts"
   export MOCK_NETWORK="${WORK}/network" MOCK_BRIDGE="${WORK}/bridge"
   export MOCK_POOL="${WORK}/pool"
+  export MOCK_PROFILE_ROOT="${WORK}/profile-root" MOCK_PROFILE_ETH0="${WORK}/profile-eth0"
   echo "0" > "$MOCK_ATTEMPTS"
 
   # install.sh without the main() call so the helpers can be called directly.
   sed '$ d' "$INSTALL_SH" > "${WORK}/install-lib.sh"
 }
 
-run_helper() { # $1 = helper name
+run_helper() { # $1 = helper name, rest = arguments
   OUT="$(cd "$WORK" && PATH="${BIN}:/usr/bin:/bin" \
     MOCK_FAIL_CREATE="${MOCK_FAIL_CREATE:-0}" MOCK_POOL_DRIVER="${MOCK_POOL_DRIVER:-dir}" \
-    bash -c "source '${WORK}/install-lib.sh'; $1" 2>&1)"
+    bash -c "source '${WORK}/install-lib.sh'; $*" 2>&1)"
   RC=$?
 }
 
@@ -180,6 +203,25 @@ touch "$MOCK_POOL"
 run_helper ensure_lxd_storage
 check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
 check "no pool was created" "$([ "$(grep -c 'lxc storage create' "$LOG")" -eq 0 ] && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: default profile gets a valid root disk device =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_default_profile 1
+check "ensure_default_profile succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "root disk device was added" "$(grep -q 'profile device add default root disk path=/ pool=default' "$LOG" && echo 0 || echo 1)"
+check "root disk device carries no source" "$(! grep 'profile device add default root' "$LOG" | grep -q 'source=' && echo 0 || echo 1)"
+check "eth0 points to lxdbr0" "$(grep -q 'profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: no bridge means no eth0 device =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_default_profile 0
+check "ensure_default_profile succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "root disk device was added" "$(grep -q 'profile device add default root disk path=/ pool=default' "$LOG" && echo 0 || echo 1)"
+check "no eth0 device was added" "$([ "$(grep -c 'profile device add default eth0' "$LOG")" -eq 0 ] && echo 0 || echo 1)"
 cleanup
 
 echo

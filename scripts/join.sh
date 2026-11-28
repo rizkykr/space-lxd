@@ -204,9 +204,10 @@ lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
 lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
 
 # ── Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────────
+# Root disk device: pool wajib, "source" tidak boleh diisi (LXD menolaknya).
 if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
   lxc profile device remove default root >/dev/null 2>&1 || true
-  lxc profile device add default root disk path=/ pool=default source=default
+  lxc profile device add default root disk path=/ pool=default
 fi
 if ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
   lxc profile device remove default eth0 >/dev/null 2>&1 || true

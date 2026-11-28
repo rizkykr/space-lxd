@@ -288,6 +288,24 @@ dhcp-option=option:dns-server,${resolver}"
   return 1
 }
 
+# Default profile devices. A root disk device must carry the pool and must not
+# have a "source": LXD rejects it with
+#   Device validation failed for "root": Root disk entry may not have a
+#   "source" property set
+ensure_default_profile() { # $1 = 1 when the lxdbr0 bridge exists
+  local bridge_ready="${1:-1}"
+
+  if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
+    lxc profile device remove default root >/dev/null 2>&1 || true
+    lxc profile device add default root disk path=/ pool=default
+  fi
+
+  if [ "$bridge_ready" -eq 1 ] && ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
+    lxc profile device remove default eth0 >/dev/null 2>&1 || true
+    lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
+  fi
+}
+
 # FIX 3 continued: Configure LXD after installation
 configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
@@ -322,14 +340,7 @@ configure_lxd() {
   fi
 
   # ── 3. Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────
-  if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
-    lxc profile device remove default root >/dev/null 2>&1 || true
-    lxc profile device add default root disk path=/ pool=default source=default
-  fi
-  if [ "$bridge_ready" -eq 1 ] && ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
-    lxc profile device remove default eth0 >/dev/null 2>&1 || true
-    lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
-  fi
+  ensure_default_profile "$bridge_ready"
 
   # ── 4. Best-performance tuning (best-effort) ──────────────────────────────────
   lxc storage set default zfs.compression=on 2>/dev/null || true
