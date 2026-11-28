@@ -48,7 +48,7 @@ The installer performs these steps:
 5. Configures and enables the Systemd service `lxd-manager-master` under the `space-lxd` user.
 6. Installs the interactive CLI command `space-lxd` at `/usr/local/bin/space-lxd`.
 
-On a fresh installation, the installer prints the dashboard URL and the generated `admin` password. Save the password when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
+After verifying the service, the installer prints the dashboard URL, installed commit, and useful paths. A fresh installation also prints the generated `admin` password. Save it when it appears. Reinstalling keeps existing accounts and the database at `/var/lib/space-lxd/lxd-manager.db`. Build details go to a root-only log under `/var/log`; pass `sudo bash -s -- --verbose` on the receiving side of the install pipe to also see the build output as it runs. The default dashboard uses HTTP on port 9090. Use a private network or an HTTPS reverse proxy for login.
 
 If an Ubuntu guest reports `Temporary failure resolving`, renew its DHCP lease after updating the host bridge. Check resolution before installing packages:
 

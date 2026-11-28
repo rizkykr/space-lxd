@@ -3,14 +3,16 @@
 # Space LXD Dashboard - Production Installation & Deployment Script
 # 🚀 Automated One-Line Setup for LXD Control Plane & Worker Nodes
 # ==============================================================================
-# Note: no apostrophes allowed in comments on this line (bash parses quotes in comments)
 set -euo pipefail
 
-COLOR_RESET="\033[0m"
-COLOR_GREEN="\033[1;32m"
-COLOR_CYAN="\033[1;36m"
-COLOR_YELLOW="\033[1;33m"
-COLOR_RED="\033[1;31m"
+COLOR_RESET="" COLOR_GREEN="" COLOR_CYAN="" COLOR_YELLOW="" COLOR_RED=""
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  COLOR_RESET=$'\033[0m'
+  COLOR_GREEN=$'\033[1;32m'
+  COLOR_CYAN=$'\033[1;36m'
+  COLOR_YELLOW=$'\033[1;33m'
+  COLOR_RED=$'\033[1;31m'
+fi
 
 SPACE_USER="space-lxd"
 SPACE_HOME="/home/${SPACE_USER}"
@@ -18,18 +20,14 @@ APP_DIR="/opt/space-lxd"
 STATE_DIR="/var/lib/space-lxd"
 MASTER_UNIT="lxd-manager-master.service"
 
-banner() {
-  echo -e "${COLOR_CYAN}"
-  echo "        🚀 SPACE LXD DASHBOARD INSTALLER"
-  echo "======================================================"
-  echo " Multi-Node LXD Orchestration & Management Control Plane"
-  echo -e "======================================================${COLOR_RESET}"
+step() {
+  printf '\n%s[%s/5] %s%s\n' "$COLOR_CYAN" "$1" "$2" "$COLOR_RESET"
 }
 
-info()    { echo -e "${COLOR_CYAN}[INFO]${COLOR_RESET} $1"; }
-success() { echo -e "${COLOR_GREEN}[SUCCESS]${COLOR_RESET} $1"; }
-warn()    { echo -e "${COLOR_YELLOW}[WARN]${COLOR_RESET} $1"; }
-error()   { echo -e "${COLOR_RED}[ERROR]${COLOR_RESET} $1"; exit 1; }
+info()    { printf '  %s\n' "$1"; }
+success() { printf '  %sOK%s  %s\n' "$COLOR_GREEN" "$COLOR_RESET" "$1"; }
+warn()    { printf '  %sPeringatan%s  %s\n' "$COLOR_YELLOW" "$COLOR_RESET" "$1" >&2; }
+error()   { printf '  %sGagal%s  %s\n' "$COLOR_RED" "$COLOR_RESET" "$1" >&2; exit 1; }
 
 check_root() {
   if [ "$EUID" -ne 0 ]; then
@@ -38,15 +36,10 @@ check_root() {
 }
 
 detect_os() {
-  info "Checking system environment and Linux distribution..."
   if [ -f /etc/os-release ]; then
     . /etc/os-release
-    OS=$NAME
-    VER=$VERSION_ID
-    info "OS Detected: $OS $VER"
-  else
-    warn "Operating System info not found in /etc/os-release, proceeding with standard Linux fallback."
   fi
+  info "Host  ${PRETTY_NAME:-Linux} ($(uname -m))"
 }
 
 # Snap installs its CLI under /snap/bin, which is often missing from a root shell PATH
@@ -463,7 +456,7 @@ install_golang_latest() {
 deploy_master() (
   local unit_path="/etc/systemd/system/$MASTER_UNIT"
   local cli_path="/usr/local/bin/space-lxd"
-  local credentials socket_group dashboard_host master_pid
+  local credentials="" socket_group dashboard_host master_pid status dashboard_url revision build_log
   command -v ss >/dev/null || error "Pasang iproute2 untuk memverifikasi listener dashboard."
   if [ -e "$APP_DIR" ] || [ -L "$APP_DIR" ]; then
     [ ! -L "$APP_DIR" ] && [ -f "$APP_DIR/.space-lxd-managed" ] ||
@@ -504,23 +497,46 @@ deploy_master() (
     fi
   fi
   stage="$(mktemp -d /opt/.space-lxd-install.XXXXXX)"
+  build_log=""
   trap '
     rc=$?
-    if [ "$rc" -ne 0 ] && [ -d "$stage/previous" ]; then
-      if { [ ! -e "$APP_DIR" ] || mv -T -- "$APP_DIR" "$stage/failed"; } &&
-        mv -T -- "$stage/previous" "$APP_DIR"; then
-        systemctl restart "$MASTER_UNIT" || true
-      else
-        warn "Aplikasi sebelumnya tersimpan di $stage/previous"
-        exit "$rc"
+    if [ "$rc" -ne 0 ]; then
+      if [ -n "$build_log" ]; then info "Log build  $build_log" >&2; fi
+      if [ -n "$credentials" ]; then
+        printf "\nAkun admin awal sudah dibuat. Simpan password ini.\n%s\n" "$credentials" >&2
+      fi
+      if [ -d "$stage/previous" ]; then
+        if { [ ! -e "$APP_DIR" ] || mv -T -- "$APP_DIR" "$stage/failed"; } &&
+          mv -T -- "$stage/previous" "$APP_DIR"; then
+          if systemctl restart "$MASTER_UNIT"; then
+            info "Versi aplikasi sebelumnya dipulihkan." >&2
+          else
+            warn "Versi sebelumnya dipulihkan, tetapi service gagal dijalankan."
+          fi
+        else
+          warn "Aplikasi sebelumnya tersimpan di $stage/previous"
+          exit "$rc"
+        fi
       fi
     fi
     rm -rf -- "$stage"
   ' EXIT
-  git clone --depth 1 --branch main https://github.com/rizkykr/space-lxd.git "$stage/app"
-  install_node_lts
-  install_golang_latest "$stage/app"
-  CGO_ENABLED=0 bash "$stage/app/scripts/build.sh"
+  build_log="$(mktemp /var/log/space-lxd-install.XXXXXX)"
+  info "Log build  $build_log"
+  git clone --quiet --depth 1 --branch main https://github.com/rizkykr/space-lxd.git "$stage/app" >>"$build_log" 2>&1 ||
+    error "Gagal mengambil source Space LXD dari GitHub."
+  revision="$(git -C "$stage/app" rev-parse --short HEAD)"
+  info "Commit     $revision"
+  install_node_lts >>"$build_log" 2>&1
+  install_golang_latest "$stage/app" >>"$build_log" 2>&1
+  info "Membangun UI serta biner master dan agent..."
+  if [ "$verbose" -eq 1 ]; then
+    CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" 2>&1 | tee -a "$build_log" ||
+      error "Build gagal."
+  else
+    CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" >>"$build_log" 2>&1 ||
+      error "Build gagal."
+  fi
   test -x "$stage/app/bin/lxd-manager-master" &&
     test -x "$stage/app/bin/lxd-manager-agent" &&
     test -s "$stage/app/web/dist/index.html" || error "Build tidak menghasilkan biner dan UI yang diperlukan."
@@ -529,13 +545,10 @@ deploy_master() (
   printf '\n/.space-lxd-managed\n' >> "$stage/app/.git/info/exclude"
   touch "$stage/app/.space-lxd-managed"
 
+  step 4 "Pasang aplikasi dan konfigurasi login"
   install -d -m 0750 -o "$SPACE_USER" -g "$SPACE_USER" "$STATE_DIR"
-  credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")"
-  if [ -n "$credentials" ]; then
-    printf '\nKredensial admin awal. Simpan sekarang.\n%s\n\n' "$credentials"
-  else
-    info "Akun dashboard yang sudah ada tetap berlaku."
-  fi
+  credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")" ||
+    error "Inisialisasi akun admin gagal."
 
   if [ -d "$APP_DIR" ]; then
     mv -T -- "$APP_DIR" "$stage/previous"
@@ -570,16 +583,27 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
-  systemctl daemon-reload
-  systemctl enable "$MASTER_UNIT"
-  systemctl restart "$MASTER_UNIT"
+  step 5 "Verifikasi layanan dashboard"
+  systemctl daemon-reload && systemctl enable --quiet "$MASTER_UNIT" && systemctl restart "$MASTER_UNIT" ||
+    error "Service master gagal dijalankan. Periksa: journalctl -u $MASTER_UNIT -n 50"
   for _ in {1..30}; do
     master_pid="$(systemctl show --property=MainPID --value "$MASTER_UNIT")"
     if systemctl is-active --quiet "$MASTER_UNIT" &&
       [[ "$master_pid" =~ ^[1-9][0-9]*$ ]] &&
       [[ "$(ss -H -ltnp 'sport = :9090')" == *"pid=$master_pid,"* ]] &&
-      curl -fsS --max-time 2 http://127.0.0.1:9090/api/auth/status | grep -q '"setup_completed":true'; then
-      "$cli_path" info
+      status="$(curl -fsS --max-time 2 http://127.0.0.1:9090/api/auth/status 2>/dev/null)" &&
+      [[ "$status" == *'"setup_completed":true'* ]]; then
+      dashboard_url="$(sed -n 's/.*"master_public":"\([^"]*\)".*/\1/p' <<< "$status")"
+      printf '\n%sSpace LXD siap%s\n' "$COLOR_GREEN" "$COLOR_RESET"
+      printf '  %-12s %s\n' Dashboard "${dashboard_url:-http://$dashboard_host:9090}" \
+        Master "Aktif · $MASTER_UNIT" Commit "$revision" Aplikasi "$APP_DIR" \
+        Database "$STATE_DIR/lxd-manager.db" 'Log build' "$build_log"
+      if [ -n "$credentials" ]; then
+        printf '\nSimpan password admin awal\n%s\n' "$credentials"
+      else
+        printf '\nLogin  Gunakan akun dashboard yang sudah ada.\n'
+      fi
+      printf '\nPerintah  space-lxd info · space-lxd help · space-lxd logs\n'
       return
     fi
     sleep 1
@@ -633,6 +657,17 @@ EOF
 
 # Main execution
 main() {
+  verbose=0
+  case "${1:-}" in
+    "") ;;
+    --verbose) verbose=1 ;;
+    --help|-h) printf 'Penggunaan: sudo bash install.sh [--verbose]\n'; return ;;
+    *) error "Opsi tidak dikenal: $1. Jalankan dengan --help." ;;
+  esac
+  [ "$#" -le 1 ] || error "Gunakan satu opsi: --verbose atau --help."
+
+  printf 'Space LXD Dashboard\n'
+  step 1 "Periksa host dan siapkan akun layanan"
   detect_os
   check_root
   umask 022
@@ -642,20 +677,13 @@ main() {
   exec 9>/run/lock/space-lxd-install.lock
   flock -n 9 || error "Installer Space LXD lain sedang berjalan."
 
-  info "Menyiapkan service user..."
   setup_service_user
 
-  info "Mengecek/install LXD..."
+  step 2 "Siapkan jaringan dan penyimpanan LXD"
   check_lxd
 
+  step 3 "Ambil source dan bangun aplikasi"
   deploy_master
-
-  banner
-  info "=== Installasi Space LXD Dashboard selesai ==="
-  info "Aplikasi: ${APP_DIR}"
-  info "Database: ${STATE_DIR}/lxd-manager.db"
-  info "Service user: ${SPACE_USER}"
-  info "LXD socket: ${LXD_SOCKET:-not found}"
 }
 
 main "$@"
