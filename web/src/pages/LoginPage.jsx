@@ -23,7 +23,10 @@ export function LoginPage({ onLoginSuccess }) {
     },
   });
 
-  const handleSubmit = (e) => { e.preventDefault(); form.handleSubmit(); };
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    form.handleSubmit();
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
@@ -49,28 +52,40 @@ export function LoginPage({ onLoginSuccess }) {
           )}
 
           <div>
-            <label className="block text-foreground font-medium mb-1">
+            <label htmlFor="login-username" className="block text-foreground font-medium mb-1">
               {t('auth.login.username')}
             </label>
-            <Input
-              type="text"
-              value={form.state.values.username}
-              onChange={(e) => form.setFieldValue('username', e.target.value)}
-              placeholder="admin"
-              required
-            />
+            <form.Field name="username">
+              {(field) => (
+                <Input
+                  id="login-username"
+                  type="text"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  placeholder="admin"
+                  required
+                />
+              )}
+            </form.Field>
           </div>
           <div>
-            <label className="block text-foreground font-medium mb-1">
+            <label htmlFor="login-password" className="block text-foreground font-medium mb-1">
               {t('auth.login.password')}
             </label>
-            <Input
-              type="password"
-              value={form.state.values.password}
-              onChange={(e) => form.setFieldValue('password', e.target.value)}
-              placeholder="••••••••"
-              required
-            />
+            <form.Field name="password">
+              {(field) => (
+                <Input
+                  id="login-password"
+                  type="password"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                />
+              )}
+            </form.Field>
           </div>
 
           <Button type="submit" className="w-full font-semibold" disabled={loading}>

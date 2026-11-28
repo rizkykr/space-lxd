@@ -9,9 +9,11 @@ import { WelcomeModal } from '../modals/WelcomeModal';
 import { AlertCircle, Check } from 'lucide-react';
 import { wsUrl } from '../../utils/api';
 import { useI18n } from '../../i18n';
+import { useAuth } from '../../utils/authContext';
 
-export function ProtectedLayout({ user, onLogout }) {
+export function ProtectedLayout() {
   const { t } = useI18n();
+  const { user, onLogout } = useAuth();
   const [nodes, setNodes] = useState([]);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [showCreateLXDModal, setShowCreateLXDModal] = useState(false);

@@ -1,9 +1,10 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createRootRoute, createRoute, createRouter, RouterProvider, Outlet, Navigate } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
 import { ProtectedLayout } from './components/layout/ProtectedLayout';
+import { AuthContext, useAuth } from './utils/authContext';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
@@ -25,7 +26,59 @@ function PageLoader() {
   );
 }
 
+// Code-split a page behind the shared loader.
+const page = (Component) => () => (
+  <Suspense fallback={<PageLoader />}><Component /></Suspense>
+);
+
+function AppLayout() {
+  const { setupRequired, token } = useAuth();
+  if (setupRequired) return <Navigate to="/setup" replace />;
+  if (!token) return <Navigate to="/login" replace />;
+  return <ProtectedLayout />;
+}
+
+function SetupRoute() {
+  const { setupRequired, onLoginSuccess } = useAuth();
+  if (!setupRequired) return <Navigate to="/" replace />;
+  return <SetupPage onSetupComplete={onLoginSuccess} />;
+}
+
+function LoginRoute() {
+  const { token, onLoginSuccess } = useAuth();
+  if (token) return <Navigate to="/" replace />;
+  return <LoginPage onLoginSuccess={onLoginSuccess} />;
+}
+
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
+
+// Pathless layout route. A path of '/' here would collide with the index
+// child below and make route building fail with "Duplicate routes found".
+const appLayoutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  component: AppLayout,
+});
+
+const routeTree = rootRoute.addChildren([
+  createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupRoute }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginRoute }),
+  appLayoutRoute.addChildren([
+    createRoute({ getParentRoute: () => appLayoutRoute, path: '/', component: page(DashboardPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'monitoring', component: page(MonitoringPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes', component: page(NodesPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes/$nodeId', component: page(NodeLXDsPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds', component: () => <Navigate to="/nodes" replace /> }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds/$nodeId/$lxdName', component: page(LXDDetailPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'templates', component: page(SSHKeysAndTemplatesPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'logs', component: page(AuditLogsPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'profile', component: page(ProfilePage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'settings', component: page(SettingsPage) }),
+  ]),
+  createRoute({ getParentRoute: () => rootRoute, path: '$', component: () => <Navigate to="/" replace /> }),
+]);
+
+const router = createRouter({ routeTree, defaultPreload: 'intent' });
 
 export default function App() {
   const { setLanguage } = useI18n();
@@ -43,8 +96,25 @@ export default function App() {
     }).catch(console.error).finally(() => setAuthLoading(false));
   }, [setLanguage, setTheme]);
 
-  const handleLoginSuccess = (t, u) => { setSetupRequired(false); setToken(t); setUser(u); localStorage.setItem('lxd_token', t); localStorage.setItem('lxd_user', JSON.stringify(u)); };
-  const handleLogout = () => { setToken(''); setUser(null); localStorage.removeItem('lxd_token'); localStorage.removeItem('lxd_user'); };
+  const handleLoginSuccess = useCallback((t, u) => {
+    setSetupRequired(false);
+    setToken(t);
+    setUser(u);
+    localStorage.setItem('lxd_token', t);
+    localStorage.setItem('lxd_user', JSON.stringify(u));
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    setToken('');
+    setUser(null);
+    localStorage.removeItem('lxd_token');
+    localStorage.removeItem('lxd_user');
+  }, []);
+
+  const auth = useMemo(
+    () => ({ setupRequired, token, user, onLoginSuccess: handleLoginSuccess, onLogout: handleLogout }),
+    [setupRequired, token, user, handleLoginSuccess, handleLogout],
+  );
 
   if (authLoading) return (
     <div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground font-mono text-xs">
@@ -52,33 +122,11 @@ export default function App() {
     </div>
   );
 
-  const guard = (el) => setupRequired ? <Navigate to="/setup" replace /> : !token ? <Navigate to="/login" replace /> : el;
-  const Lazy = (C, extra) => () => guard(<Suspense fallback={<PageLoader />}><C {...extra} /></Suspense>);
-
-  // TanStack wants flat createRoute with proper parents; build explicitly:
-  const protectedParent = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => guard(<ProtectedLayout user={user} onLogout={handleLogout} />) });
-  const childDefs = [
-    ['/', Lazy(DashboardPage)],
-    ['monitoring', Lazy(MonitoringPage)],
-    ['nodes', Lazy(NodesPage)],
-    ['nodes/$nodeId', Lazy(NodeLXDsPage)],
-    ['lxds', () => <Navigate to="/nodes" replace />],
-    ['lxds/$nodeId/$lxdName', Lazy(LXDDetailPage)],
-    ['templates', Lazy(SSHKeysAndTemplatesPage)],
-    ['logs', Lazy(AuditLogsPage)],
-    ['profile', Lazy(ProfilePage, { user })],
-    ['settings', Lazy(SettingsPage)],
-  ].map(([path, component]) => createRoute({ getParentRoute: () => protectedParent, path, component }));
-
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: () => (setupRequired ? <SetupPage onSetupComplete={handleLoginSuccess} /> : <Navigate to="/" replace />) }),
-      createRoute({ getParentRoute: () => rootRoute, path: '/login', component: () => (!token ? <LoginPage onLoginSuccess={handleLoginSuccess} /> : <Navigate to="/" replace />) }),
-      protectedParent.addChildren(childDefs),
-      createRoute({ getParentRoute: () => rootRoute, path: '$', component: () => <Navigate to="/" replace /> }),
-    ]),
-    defaultPreload: 'intent',
-  });
-
-  return <Suspense fallback={<PageLoader />}><RouterProvider router={router} /></Suspense>;
+  return (
+    <AuthContext.Provider value={auth}>
+      <Suspense fallback={<PageLoader />}>
+        <RouterProvider router={router} />
+      </Suspense>
+    </AuthContext.Provider>
+  );
 }

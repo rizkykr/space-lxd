@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Card, Button, Input } from '../components/ui/primitives';
 import { Key, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { useAuth } from '../utils/authContext';
 
-export function ProfilePage({ user }) {
+export function ProfilePage() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const [passForm, setPassForm] = useState({ old_password: '', new_password: '', confirm_password: '' });
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
 

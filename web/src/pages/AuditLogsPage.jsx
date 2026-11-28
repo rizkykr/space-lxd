@@ -19,11 +19,31 @@ export function AuditLogsPage() {
 
   const columnHelper = createColumnHelper();
   const columns = [
-    columnHelper.accessor('id', { header: t('logs.id') }),
-    columnHelper.accessor('action', { header: t('logs.action') }),
-    columnHelper.accessor('target', { header: t('logs.target') }),
-    columnHelper.accessor('detail', { header: t('logs.detail'), cell: i => i.getValue() || '' }),
-    columnHelper.accessor('created_at', { header: t('logs.timestamp'), cell: i => { const v=i.getValue(); return v ? new Date(v).toLocaleString() : '—'; } }),
+    columnHelper.accessor('id', {
+      header: t('logs.id'),
+      cell: i => `#${i.getValue()}`,
+    }),
+    columnHelper.accessor('action', {
+      header: t('logs.action'),
+      // Exact match, not the default substring match.
+      filterFn: (row, columnId, filterValue) => row.getValue(columnId) === filterValue,
+      cell: i => <Badge variant="secondary">{i.getValue()}</Badge>,
+    }),
+    columnHelper.accessor('target', {
+      header: t('logs.target'),
+      cell: i => <span className="font-bold text-foreground">{i.getValue()}</span>,
+    }),
+    columnHelper.accessor('detail', {
+      header: t('logs.detail'),
+      cell: i => <span className="text-muted-foreground">{i.getValue() || ''}</span>,
+    }),
+    columnHelper.accessor('created_at', {
+      header: t('logs.timestamp'),
+      cell: i => {
+        const v = i.getValue();
+        return <span className="text-muted-foreground">{v ? new Date(v).toLocaleString() : '—'}</span>;
+      },
+    }),
   ];
 
   const table = useTable({
@@ -65,11 +85,11 @@ export function AuditLogsPage() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-border text-[11px] text-muted-foreground uppercase tracking-wider bg-background">
-                <th className="py-3 px-4">{t('logs.id')}</th>
-                <th className="py-3 px-4">{t('logs.action')}</th>
-                <th className="py-3 px-4">{t('logs.target')}</th>
-                <th className="py-3 px-4">{t('logs.detail')}</th>
-                <th className="py-3 px-4">{t('logs.timestamp')}</th>
+                {table.getHeaderGroups()[0].headers.map(header => (
+                  <th key={header.id} className="py-3 px-4">
+                    {flexRender(header.column.columnDef.header, header.getContext())}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -82,7 +102,7 @@ export function AuditLogsPage() {
               ) : (
                 rows.map(row => (
                   <tr key={row.id} className="hover:bg-accent/50 transition">
-                    {row.getVisibleCells().map(cell => (
+                    {row.getAllCells().map(cell => (
                       <td key={cell.id} className="py-3 px-4">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
                     ))}
                   </tr>

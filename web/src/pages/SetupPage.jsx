@@ -149,7 +149,7 @@ export function SetupPage({ onSetupComplete }) {
         const data = loginRes.ok ? await loginRes.json() : { token: '', user: null };
         setTimeout(() => {
           onSetupComplete(data.token, data.user);
-          navigate({ to: '/', ...{ replace: true } });
+          navigate({ to: '/', replace: true });
         }, 1000);
       } else {
         const errText = await res.text();

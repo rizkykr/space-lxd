@@ -9,7 +9,7 @@ import { Plus, ChevronRight, Layers, Sliders, Terminal, Square, Play, Trash2, Lo
 import { useI18n } from '../i18n';
 
 export function NodeLXDsPage() {
-  const { nodeId } = useParams();
+  const { nodeId } = useParams({ strict: false });
   const navigate = useNavigate();
   const { nodes, addToast, onOpenCreateLXD } = useOutletContext();
   const { t } = useI18n();

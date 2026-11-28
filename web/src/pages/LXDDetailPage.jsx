@@ -9,7 +9,7 @@ import { ChevronRight, Play, Square, RotateCcw, Trash2, Terminal, Loader2, Save 
 import { useI18n } from '../i18n';
 
 export function LXDDetailPage() {
-  const { nodeId, lxdName } = useParams();
+  const { nodeId, lxdName } = useParams({ strict: false });
   const navigate = useNavigate();
   const { nodes, addToast } = useOutletContext();
   const { t } = useI18n();

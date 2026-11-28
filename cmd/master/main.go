@@ -196,7 +196,7 @@ func main() {
 
 	// Fiber (fasthttp) web framework; keep existing net/http handlers via adaptor.
 	app := fiber.New(fiber.Config{ServerHeader: "space-lxd"})
-	srv.fiberServerReadTimeout(app)
+	srv.configureFiberServer(app)
 
 	app.All("/*", adaptor.HTTPHandler(handler))
 
@@ -213,7 +213,9 @@ func main() {
 	}
 }
 
-func (s *Server) fiberServerReadTimeout(app *fiber.App) {
+// configureFiberServer sets the fasthttp server limits that back the
+// net/http handlers served through the adaptor.
+func (s *Server) configureFiberServer(app *fiber.App) {
 	app.Server().ReadTimeout = 30 * time.Second
 	app.Server().WriteTimeout = 60 * time.Second
 	app.Server().IdleTimeout = 120 * time.Second

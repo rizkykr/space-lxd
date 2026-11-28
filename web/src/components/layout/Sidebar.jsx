@@ -54,7 +54,7 @@ export function Sidebar({ nodes = [], className = '', onNavigate, onClose, isMob
 
             <Link
               to="/"
-              end
+              activeOptions={{ exact: true }}
               onClick={handleLinkClick}
               activeProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  bg-secondary text-secondary-foreground font-bold border border-border shadow-xs`}} inactiveProps={{className: `flex items-center gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-all  text-muted-foreground hover:text-foreground hover:bg-accent/50`}}
             >
