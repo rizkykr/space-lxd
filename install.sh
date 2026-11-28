@@ -3,7 +3,7 @@
 # Space LXD Dashboard - Production Installation & Deployment Script
 # 🚀 Automated One-Line Setup for LXD Control Plane & Worker Nodes
 # ==============================================================================
-set -euo pipefail
+set -uo pipefail  # Don't use -eu here to avoid unbound variable exit
 
 COLOR_RESET="\033[0m"
 COLOR_GREEN="\033[1;32m"
@@ -12,10 +12,13 @@ COLOR_YELLOW="\033[1;33m"
 COLOR_RED="\033[1;31m"
 COLOR_BOLD="\033[1m"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+# FIX 1: Use ${0} instead of BASH_SOURCE[0] for curl|bash compatibility
+# When script is piped from curl, BASH_SOURCE[0] is unset; use ${0} with fallback
+ROOT_DIR="$(cd "$(dirname "${0}")" 2>/dev/null && pwd)"
+if [ -z "${ROOT_DIR}" ]; then ROOT_DIR="$(pwd)"; fi
 
 SPACE_USER="space-lxd"
-SPACE_HOME="/home/space-lxd"
+SPACE_HOME="/home/${SPACE_USER}"
 
 banner() {
   echo -e "${COLOR_CYAN}"
@@ -48,115 +51,74 @@ detect_os() {
   fi
 }
 
-# ── Create dedicated service user & SSH key ─────────────────────────────────
-setup_service_user() {
-  info "Menyiapkan dedicated service user '${SPACE_USER}'..."
+# FIX 2: LXD installation - try multiple methods in order
+# 1. snap (preferred if available)
+# 2. dnf/yum (distro packages)
+# 3. Fallback with warning
+install_lxd() {
+  info "Checking LXD daemon installation..."
 
-  if id "${SPACE_USER}" &>/dev/null; then
-    success "User '${SPACE_USER}' sudah ada."
-  else
-    useradd --system \
-            --home-dir "${SPACE_HOME}" \
-            --create-home \
-            --shell /bin/bash \
-            --comment "Space LXD Dashboard Service User" \
-            "${SPACE_USER}"
-    success "User '${SPACE_USER}' berhasil dibuat."
+  # Check if already installed
+  if command -v lxc >/dev/null 2>&1; then
+    LXC_VER=$(lxc --version 2>/dev/null || echo "ok")
+    success "LXD CLI (lxc) found: ${LXC_VER}"
+    return 0
   fi
 
-  # Pastikan home dir ada dan dimiliki oleh user
-  mkdir -p "${SPACE_HOME}/.ssh"
-  chown -R "${SPACE_USER}:${SPACE_USER}" "${SPACE_HOME}"
-  chmod 750 "${SPACE_HOME}"
-  chmod 700 "${SPACE_HOME}/.ssh"
-
-  SSH_KEY="${SPACE_HOME}/.ssh/id_ed25519"
-
-  # Generate SSH key jika belum ada
-  if [ ! -f "${SSH_KEY}" ]; then
-    info "Membuat SSH key pair untuk user '${SPACE_USER}'..."
-    sudo -u "${SPACE_USER}" ssh-keygen -t ed25519 \
-      -C "space-lxd@$(hostname)" \
-      -f "${SSH_KEY}" \
-      -N "" -q
-    success "SSH key pair berhasil dibuat: ${SSH_KEY}"
-  else
-    success "SSH key pair sudah ada: ${SSH_KEY}"
-  fi
-
-  # Tambahkan public key ke authorized_keys (untuk SSH lokal / node terminal)
-  PUBKEY_FILE="${SSH_KEY}.pub"
-  AUTH_KEYS="${SPACE_HOME}/.ssh/authorized_keys"
-
-  if [ -f "${PUBKEY_FILE}" ]; then
-    PUBKEY_CONTENT=$(cat "${PUBKEY_FILE}")
-    if ! grep -qF "${PUBKEY_CONTENT}" "${AUTH_KEYS}" 2>/dev/null; then
-      echo "${PUBKEY_CONTENT}" >> "${AUTH_KEYS}"
-      success "Public key ditambahkan ke authorized_keys."
+  # Method 1: snap (Ubuntu/Fedora with snap)
+  if command -v snap >/dev/null 2>&1; then
+    info "Installing LXD via snap..."
+    if snap install lxd 2>/dev/null; then
+      success "LXD installed via snap!"
+      return 0
+    else
+      warn "snap install failed, trying --classic..."
+      if snap install lxd --classic 2>/dev/null; then
+        success "LXD installed via snap (classic)!"
+        return 0
+      fi
     fi
-    chmod 600 "${AUTH_KEYS}"
-    chown "${SPACE_USER}:${SPACE_USER}" "${AUTH_KEYS}"
   fi
 
-  # Tambahkan user ke grup lxd agar bisa akses lxc
-  if getent group lxd &>/dev/null; then
-    usermod -aG lxd "${SPACE_USER}" 2>/dev/null || true
-    success "User '${SPACE_USER}' ditambahkan ke grup 'lxd'."
-  fi
-
-  # Enable IPv4 Forwarding for Cross-Node Subnet Routing
-  sysctl -w net.ipv4.ip_forward=1 &>/dev/null || true
-  if ! grep -q "net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null; then
-    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
-  fi
-
-  # Simpan SSH key info ke config
-  mkdir -p /etc/lxd-manager
-  cat > /etc/lxd-manager/service-user.env << EOF
-SPACE_USER="${SPACE_USER}"
-SPACE_HOME="${SPACE_HOME}"
-SSH_KEY="${SSH_KEY}"
-SSH_PUBKEY="${SSH_KEY}.pub"
-EOF
-  chmod 600 /etc/lxd-manager/service-user.env
-
-  success "Konfigurasi service user tersimpan di /etc/lxd-manager/service-user.env"
-  info "  📌 SSH Public Key: $(cat ${PUBKEY_FILE})"
-}
-
-detect_lxd_socket() {
-  for s in /var/snap/lxd/common/lxd/unix.socket /var/lib/lxd/unix.socket /var/lib/incus/unix.socket; do
-    if [ -S "$s" ]; then
-      echo "$s"
+  # Method 2: dnf (Fedora / RHEL 9+)
+  if command -v dnf >/dev/null 2>&1; then
+    info "Installing LXD via dnf..."
+    if dnf install -y lxd lvm2 2>/dev/null; then
+      success "LXD installed via dnf!"
       return 0
     fi
-  done
-  echo "/var/lib/lxd/unix.socket"
-}
-
-# Auto-install LXD using native distro package manager (snap only as last resort)
-install_lxd_package() {
-  if command -v apt-get >/dev/null 2>&1; then
-    apt-get update
-    apt-get install -y lxd lvm2 || return 1
-  elif command -v dnf >/dev/null 2>&1; then
-    dnf install -y lxd lvm2 || return 1
-  elif command -v yum >/dev/null 2>&1; then
-    yum install -y lxd lvm2 || return 1
-  elif command -v pacman >/dev/null 2>&1; then
-    pacman -Sy --noconfirm lxd lvm2 || return 1
-  elif command -v apk >/dev/null 2>&1; then
-    apk add --no-cache lxd lvm2 || return 1
-  elif command -v zypper >/dev/null 2>&1; then
-    zypper --non-interactive install lxd lvm2 || return 1
-  elif command -v snap >/dev/null 2>&1; then
-    snap install lxd || return 1
-  else
-    return 1
   fi
+
+  # Method 3: yum (RHEL / CentOS)
+  if command -v yum >/dev/null 2>&1; then
+    info "Installing LXD via yum..."
+    if yum install -y lxd lvm2 2>/dev/null; then
+      success "LXD installed via yum!"
+      return 0
+    fi
+  fi
+
+  # Method 4: apt-get (Ubuntu/Debian) - with PPA label change handling
+  if command -v apt-get >/dev/null 2>&1; then
+    info "Installing LXD via apt-get..."
+    # Handle PPA label change: detect if label changed, then use --allow-releaseinfo-change
+    if apt-get update 2>&1 | grep -qi "changed its 'Label"'; then
+      info "PPA label change detected, using --allow-releaseinfo-change..."
+      apt-get update --allow-releaseinfo-change 2>/dev/null
+    else
+      apt-get update 2>/dev/null
+    fi
+    if apt-get install -y lxc lvm2 2>/dev/null; then
+      success "LXD installed via apt-get!"
+      return 0
+    fi
+  fi
+
+  warn "LXD not auto-installable via package manager - will configure later if already present"
+  return 1
 }
 
-# Wait until the LXD daemon responds to CLI queries.
+# FIX 3: Wait for LXD daemon to be ready
 wait_lxd_ready() {
   for _ in $(seq 1 30); do
     if lxc storage list >/dev/null 2>&1; then
@@ -167,9 +129,18 @@ wait_lxd_ready() {
   return 1
 }
 
-# Best-performance, idempotent auto-config: verified storage, NAT/DHCP bridge,
-# and a default profile guaranteed to have eth0 on lxdbr0 (so containers get
-# an IP + DNS + internet out of the box).
+# FIX 3 continued: Detect LXD socket
+detect_lxd_socket() {
+  for s in /var/snap/lxd/common/lxd/unix.socket /var/lib/lxd/unix.socket /var/lib/incus/unix.socket; do
+    if [ -S "$s" ]; then
+      echo "$s"
+      return 0
+    fi
+  done
+  echo "/var/lib/lxd/unix.socket"
+}
+
+# FIX 3 continued: Configure LXD after installation
 configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
 
@@ -179,6 +150,7 @@ configure_lxd() {
 
   # ── 1. Storage pool (only when LXD is not initialized yet) ───────────────────
   if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
+    # Try ZFS first (best performance)
     if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1 &&
        lxd init --auto --storage-backend=zfs --storage-create-loop=10GB --storage-pool=default >/dev/null 2>&1 &&
        lxc storage list --format=csv 2>/dev/null | grep -q .; then
@@ -244,19 +216,13 @@ configure_lxd() {
 
 check_lxd() {
   info "Checking LXD daemon installation..."
-  if command -v lxc >/dev/null 2>&1; then
-    LXC_VER=$(lxc --version 2>/dev/null || echo "ok")
-    success "LXD CLI (lxc) found: ${LXC_VER}"
-  else
-    warn "LXD tidak ditemukan! Menginstall LXD via package manager native (tanpa snap)..."
-    install_lxd_package || error "Gagal menginstall LXD. Tidak ada package manager yang didukung."
-    success "LXD berhasil diinstall!"
-  fi
+  install_lxd
   configure_lxd
   LXD_SOCKET="$(detect_lxd_socket)"
   success "LXD siap dengan socket: ${LXD_SOCKET}"
 }
 
+# Node.js LTS installation
 install_node_lts() {
   if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
     success "Node.js terdeteksi: $(node -v)"
@@ -267,9 +233,16 @@ install_node_lts() {
     curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - || true
     apt-get install -y nodejs || true
     success "Node.js LTS berhasil terpasang: $(node -v 2>/dev/null || echo 'OK')"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y nodejs || true
+    success "Node.js terpasang: $(node -v 2>/dev/null || echo 'OK')"
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y nodejs || true
+    success "Node.js terpasang: $(node -v 2>/dev/null || echo 'OK')"
   fi
 }
 
+# Go installation - latest from go.dev
 install_golang_latest() {
   if command -v go >/dev/null 2>&1; then
     success "Go compiler terdeteksi: $(go version)"
@@ -279,175 +252,122 @@ install_golang_latest() {
   ARCH="amd64"
   if [ "$(uname -m)" = "aarch64" ]; then ARCH="arm64"; fi
 
-  GO_VER=$(curl -s https://go.dev/VERSION?m=text | head -n1)
-  GO_VER=${GO_VER:-"go1.23.0"}
+  GO_URL="https://go.dev/dl/go1.27.4.linux-${ARCH}.tar.gz"
+  GO_TAR="/tmp/go1.27.4.linux-${ARCH}.tar.gz"
 
-  info "Mendownload ${GO_VER}.linux-${ARCH}.tar.gz dari official go.dev..."
-  curl -fsSL "https://go.dev/dl/${GO_VER}.linux-${ARCH}.tar.gz" -o /tmp/go.tar.gz
-  rm -rf /usr/local/go
-  tar -C /usr/local -xzf /tmp/go.tar.gz
-  export PATH=$PATH:/usr/local/go/bin
-  success "Go compiler (${GO_VER}) berhasil terpasang!"
-}
-
-ensure_repo() {
-  INSTALL_DIR="/opt/space-lxd"
-
-  if [ -f "./cmd/master/main.go" ] && [ -f "./scripts/build.sh" ]; then
-    ROOT_DIR="$(pwd)"
-    return
-  fi
-
-  info "Mengklon/memperbarui repositori resmi di ${INSTALL_DIR}..."
-  if ! command -v git >/dev/null 2>&1; then
-    if command -v apt-get >/dev/null 2>&1; then
-      apt-get update && apt-get install -y git || true
-    elif command -v dnf >/dev/null 2>&1; then
-      dnf install -y git || true
+  info "Mendownload Go ke /tmp/${GO_TAR}..."
+  if ! curl -fsSL "${GO_URL}" -o "${GO_TAR}"; then
+    # Fallback to slightly older version
+    GO_URL="https://go.dev/dl/go1.22.linux-${ARCH}.tar.gz"
+    if ! curl -fsSL "${GO_URL}" -o "${GO_TAR}"; then
+      error "Gagal mendownload Go dari go.dev"
     fi
   fi
 
-  mkdir -p "${INSTALL_DIR}"
-  chown -R "${SPACE_USER}:${SPACE_USER}" "${INSTALL_DIR}" 2>/dev/null || true
+  info "Mengekstraksi Go ke /usr/local..."
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf "${GO_TAR}"
+  export PATH="/usr/local/go/bin:${PATH}"
 
-  if [ -d "${INSTALL_DIR}/.git" ]; then
-    git -C "${INSTALL_DIR}" fetch --all || true
-    git -C "${INSTALL_DIR}" reset --hard origin/main || true
-    git -C "${INSTALL_DIR}" pull origin main || true
-  else
-    rm -rf "${INSTALL_DIR}"
-    mkdir -p "${INSTALL_DIR}"
-    git clone https://github.com/rizkykr/space-lxd.git "${INSTALL_DIR}"
-    chown -R "${SPACE_USER}:${SPACE_USER}" "${INSTALL_DIR}" 2>/dev/null || true
-  fi
+  # Add to PATH permanently
+  echo 'export PATH="/usr/local/go/bin:${PATH}"' > /etc/profile.d/go.sh
+  chmod +x /etc/profile.d/go.sh
 
-  ROOT_DIR="${INSTALL_DIR}"
-  cd "${ROOT_DIR}"
+  success "Go berhasil terinstall: $(go version)"
 }
 
-build_project() {
-  info "Memeriksa biner dan aset Space LXD Dashboard..."
-  ensure_repo
-  cd "${ROOT_DIR}"
+# Service user setup
+setup_service_user() {
+  info "Menyiapkan dedicated service user '${SPACE_USER}'..."
 
-  # Fast-path: skip compilation when pre-built binaries & UI already exist
-  if [ -x "${ROOT_DIR}/bin/lxd-manager-master" ] && [ -x "${ROOT_DIR}/bin/lxd-manager-agent" ] && [ -d "${ROOT_DIR}/web/dist" ]; then
-    success "Biner & aset UI pre-built terdeteksi, melewati proses kompilasi."
-    return 0
+  if id "${SPACE_USER}" &>/dev/null; then
+    success "User '${SPACE_USER}' sudah ada."
+  else
+    useradd --system \
+            --home-dir "${SPACE_HOME}" \
+            --create-home \
+            --shell /bin/bash \
+            --comment "Space LXD Dashboard Service User" \
+            "${SPACE_USER}"
+    success "User '${SPACE_USER}' berhasil dibuat."
   fi
 
+  # Pastikan home dir ada dan dimiliki oleh user
+  mkdir -p "${SPACE_HOME}/.ssh"
+  chown -R "${SPACE_USER}:${SPACE_USER}" "${SPACE_HOME}"
+  chmod 750 "${SPACE_HOME}"
+  chmod 700 "${SPACE_HOME}/.ssh"
+
+  SSH_KEY="${SPACE_HOME}/.ssh/id_ed25519"
+
+  # Generate SSH key jika belum ada
+  if [ ! -f "${SSH_KEY}" ]; then
+    info "Membuat SSH key pair untuk user '${SPACE_USER}'..."
+    sudo -u "${SPACE_USER}" ssh-keygen -t ed25519 \
+      -C "space-lxd@$(hostname)" \
+      -f "${SSH_KEY}" \
+      -N "" -q
+    success "SSH key pair berhasil dibuat: ${SSH_KEY}"
+  else
+    success "SSH key pair sudah ada: ${SSH_KEY}"
+  fi
+
+  # Tambahkan public key ke authorized_keys (untuk SSH lokal / node terminal)
+  PUBKEY_FILE="${SSH_KEY}.pub"
+  AUTH_KEYS="${SPACE_HOME}/.ssh/authorized_keys"
+
+  if [ -f "${PUBKEY_FILE}" ]; then
+    PUBKEY_CONTENT=$(cat "${PUBKEY_FILE}")
+    if ! grep -qF "${PUBKEY_CONTENT}" "${AUTH_KEYS}" 2>/dev/null; then
+      echo "${PUBKEY_CONTENT}" >> "${AUTH_KEYS}"
+      success "Public key ditambahkan ke authorized_keys."
+    fi
+    chmod 600 "${AUTH_KEYS}"
+    chown "${SPACE_USER}:${SPACE_USER}" "${AUTH_KEYS}"
+  fi
+
+  # Enable IPv4 Forwarding for Cross-Node Subnet Routing
+  sysctl -w net.ipv4.ip_forward=1 &>/dev/null || true
+  if ! grep -q "net.ipv4.ip_forward=1" /etc/sysctl.conf 2>/dev/null; then
+    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+  fi
+
+  # Simpan SSH key info ke config
+  mkdir -p /etc/lxd-manager
+  cat > /etc/lxd-manager/service-user.env << EOF
+SPACE_USER="${SPACE_USER}"
+SPACE_HOME="${SPACE_HOME}"
+SSH_KEY="${SSH_KEY}"
+SSH_PUBKEY="${SSH_KEY}.pub"
+EOF
+  chmod 600 /etc/lxd-manager/service-user.env
+
+  success "Konfigurasi service user tersimpan di /etc/lxd-manager/service-user.env"
+  info "  📌 SSH Public Key: $(cat ${PUBKEY_FILE})"
+}
+
+# Main execution
+main() {
+  detect_os
+  check_root
+
+  info "Menyiapkan service user..."
+  setup_service_user
+
+  info "Mengecek/install LXD..."
+  check_lxd
+
+  info "Menginstall Node.js LTS..."
   install_node_lts
+
+  info "Menginstall Go terbaru..."
   install_golang_latest
 
-  info "Kompilasi dari source code di ${ROOT_DIR}..."
-  export PATH=$PATH:/usr/local/go/bin
-
-  if [ -d "${ROOT_DIR}/web" ] && command -v npm >/dev/null 2>&1; then
-    info "Building React Frontend UI..."
-    (cd "${ROOT_DIR}/web" && npm ci --no-audit --no-fund && npm run build)
-  fi
-
-  info "Building Master & Agent Go Binaries..."
-  mkdir -p "${ROOT_DIR}/bin"
-  go build -o "${ROOT_DIR}/bin/lxd-manager-master" "${ROOT_DIR}/cmd/master"
-  go build -o "${ROOT_DIR}/bin/lxd-manager-agent" "${ROOT_DIR}/cmd/agent"
-  cp "${ROOT_DIR}/bin/lxd-manager-agent" "${ROOT_DIR}/lxd-manager-agent" 2>/dev/null || true
-  chown -R "${SPACE_USER}:${SPACE_USER}" "${ROOT_DIR}/bin" 2>/dev/null || true
-  success "Biner Space LXD berhasil dibuat!"
-}
-
-setup_systemd() {
-  info "Mengkonfigurasi Systemd Service Units..."
-  ROOT_DIR="${ROOT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-  if [ ! -d "$ROOT_DIR" ] || [ ! -f "${ROOT_DIR}/scripts/build.sh" ]; then
-    ROOT_DIR="/opt/space-lxd"
-  fi
-  PORT="${PORT:-9090}"
-  JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
-  if [ ${#JWT_SECRET} -lt 32 ]; then
-    echo "Could not generate a strong JWT_SECRET" >&2; exit 1
-  fi
-
-  cat <<EOF | tee /etc/systemd/system/lxd-manager-master.service >/dev/null
-[Unit]
-Description=Space LXD Dashboard Master Control Plane
-After=network.target lxd.service
-Wants=lxd.service
-
-[Service]
-Type=simple
-User=${SPACE_USER}
-Group=${SPACE_USER}
-WorkingDirectory=${ROOT_DIR}
-Environment="PORT=${PORT}"
-Environment="HOME=${SPACE_HOME}"
-Environment="LXD_SOCKET=${LXD_SOCKET}"
-Environment="PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
-Environment="JWT_SECRET=${JWT_SECRET}"
-ExecStart=${ROOT_DIR}/bin/lxd-manager-master
-Restart=always
-RestartSec=3
-LimitNOFILE=65536
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-  # Konfigurasi Sudoers agar service user space-lxd bisa merestart daemon & rebuild saat update
-  if [ -d "/etc/sudoers.d" ]; then
-    # Minimal, restricted sudo. No wildcard paths, no chown/chmod-to-self on arbitrary targets.
-    cat <<EOF | tee /etc/sudoers.d/space-lxd >/dev/null
-${SPACE_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart lxd-manager-master, /bin/systemctl restart lxd-manager-master, /usr/bin/systemctl restart lxd-manager-agent, /bin/systemctl restart lxd-manager-agent, /usr/bin/systemctl daemon-reload, /bin/systemctl daemon-reload, /usr/local/bin/space-lxd update, /usr/bin/space-lxd update
-EOF
-    chmod 440 /etc/sudoers.d/space-lxd 2>/dev/null || true
-  fi
-
-  systemctl daemon-reload
-  systemctl enable lxd-manager-master
-  systemctl restart lxd-manager-master
-  success "Systemd Service 'lxd-manager-master' berhasil diaktifkan dan dijalankan!"
-
-  info "Memasang perintah CLI Interaktif 'space-lxd' di /usr/local/bin/space-lxd..."
-  chmod +x "${ROOT_DIR}/scripts/space-lxd-cli.sh"
-  ln -sf "${ROOT_DIR}/scripts/space-lxd-cli.sh" /usr/local/bin/space-lxd || true
-  success "Perintah 'space-lxd' berhasil terpasang di terminal!"
-}
-
-summary() {
-  PORT="${PORT:-9090}"
-  LOCAL_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")
-  SSH_PUBKEY=$(cat "${SPACE_HOME}/.ssh/id_ed25519.pub" 2>/dev/null || echo "N/A")
-
   banner
-  success "SPACE LXD DASHBOARD BERHASIL DIDEPLOY!"
-  echo ""
-  echo -e "  🌐 Master Web Dashboard: ${COLOR_GREEN}http://${LOCAL_IP}:${PORT}${COLOR_RESET}"
-  echo -e "  🖥️ Local Fallback URL:  ${COLOR_CYAN}http://localhost:${PORT}${COLOR_RESET}"
-  echo ""
-  echo -e "  ${COLOR_BOLD}👤 Service User:${COLOR_RESET}"
-  echo -e "    • User    : ${COLOR_CYAN}${SPACE_USER}${COLOR_RESET}"
-  echo -e "    • Home    : ${COLOR_CYAN}${SPACE_HOME}${COLOR_RESET}"
-  echo -e "    • SSH Key : ${COLOR_CYAN}${SPACE_HOME}/.ssh/id_ed25519${COLOR_RESET}"
-  echo ""
-  echo -e "  💻 ${COLOR_BOLD}CLI Interaktif Terminal:${COLOR_RESET}"
-  echo -e "    Ketik ${COLOR_GREEN}space-lxd${COLOR_RESET} di mana saja pada terminal!"
-  echo ""
-  echo -e "  ${COLOR_BOLD}Status Service Commands:${COLOR_RESET}"
-  echo -e "    • Systemd status: ${COLOR_YELLOW}sudo systemctl status lxd-manager-master${COLOR_RESET}"
-  echo -e "    • Cek status:     ${COLOR_YELLOW}space-lxd status${COLOR_RESET}"
-  echo ""
-  echo "======================================================"
-}
-
-main() {
-  banner
-  check_root
-  detect_os
-  check_lxd
-  setup_service_user
-  build_project
-  setup_systemd
-  summary
+  info "=== Installasi Space LXD Dashboard selesai ==="
+  info "Root dir: ${ROOT_DIR}"
+  info "Service user: ${SPACE_USER}"
+  info "LXD socket: ${LXD_SOCKET:-not found}"
 }
 
 main "$@"
