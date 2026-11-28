@@ -54,27 +54,51 @@ echo "--------------------------------------------------------"
 
 # ── Step 0: Deteksi & Self-Healing Inisialisasi LXD Daemon ──────────────────────
 echo "${DIM}[1/6] Memeriksa keberadaan daemon LXD...${R}"
-if ! command -v lxc &>/dev/null; then
-  echo "${YLW}⚠ LXD belum terpasang di node ini. Menginstall LXD via package manager native...${R}"
+export PATH="/snap/bin:${PATH}"
+if ! lxc storage list >/dev/null 2>&1; then
+  echo "${YLW}⚠ LXD daemon belum aktif di node ini. Menginstall...${R}"
+  # Ubuntu 22.04+ tidak punya paket `lxd` (daemonnya berupa snap);
+  # `apt install lxc` hanya memasang tool LXC yang lama, bukan daemon LXD.
   INSTALLED=0
   if command -v apt-get &>/dev/null; then
-    apt-get update && apt-get install -y lxd lvm2 && INSTALLED=1
-  elif command -v dnf &>/dev/null; then
-    dnf install -y lxd lvm2 && INSTALLED=1
-  elif command -v yum &>/dev/null; then
-    yum install -y lxd lvm2 && INSTALLED=1
-  elif command -v pacman &>/dev/null; then
-    pacman -Sy --noconfirm lxd lvm2 && INSTALLED=1
-  elif command -v apk &>/dev/null; then
-    apk add --no-cache lxd lvm2 && INSTALLED=1
-  elif command -v zypper &>/dev/null; then
-    zypper --non-interactive install lxd lvm2 && INSTALLED=1
-  elif command -v snap &>/dev/null; then
-    snap install lxd && INSTALLED=1
+    apt-get update >/dev/null 2>&1 || true
+    command -v snap &>/dev/null || apt-get install -y snapd >/dev/null 2>&1 || true
+    # lxd-installer membungkus snap lxd dan menyediakan shim /usr/sbin/lxc
+    if apt-get install -y lxd-installer >/dev/null 2>&1; then
+      command -v snap &>/dev/null && snap install lxd >/dev/null 2>&1 || true
+    else
+      # Debian / Ubuntu lama masih punya paket daemon `lxd`
+      apt-get install -y lxd lvm2 >/dev/null 2>&1 || true
+    fi
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v snap &>/dev/null; then
+    snap install lxd >/dev/null 2>&1 || snap install lxd --classic >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v dnf &>/dev/null; then
+    dnf install -y lxd lvm2 >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v yum &>/dev/null; then
+    yum install -y lxd lvm2 >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v pacman &>/dev/null; then
+    pacman -Sy --noconfirm lxd lvm2 >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v apk &>/dev/null; then
+    apk add --no-cache lxd lvm2 >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
+  fi
+  if [ "$INSTALLED" -ne 1 ] && command -v zypper &>/dev/null; then
+    zypper --non-interactive install lxd lvm2 >/dev/null 2>&1 || true
+    lxc storage list >/dev/null 2>&1 && INSTALLED=1
   fi
 
   if [ "$INSTALLED" -ne 1 ]; then
-    echo "${RED}✗ Gagal menginstall LXD secara otomatis. Pasang LXD terlebih dahulu.${R}"
+    echo "${RED}✗ Gagal menginstall daemon LXD. Jalankan manual: snap install lxd${R}"
     exit 1
   fi
   lxd init --auto || true

@@ -61,81 +61,98 @@ refresh_snap_path() {
   fi
 }
 
+# The daemon must answer, not just the client binary: `apt install lxc` ships
+# the client only, and Ubuntu 22.04+ has no `lxd` deb package at all.
+lxd_daemon_running() {
+  command -v lxc >/dev/null 2>&1 && lxc storage list >/dev/null 2>&1
+}
+
+# On Ubuntu 22.04+ the LXD daemon ships as a snap (there is no `lxd` deb).
+install_lxd_snap() {
+  command -v snap >/dev/null 2>&1 || return 1
+  info "Installing LXD via snap..."
+  if ! snap install lxd && ! snap install lxd --classic; then
+    snap list lxd >/dev/null 2>&1 || return 1
+  fi
+  refresh_snap_path
+  success "LXD installed via snap!"
+  return 0
+}
+
 # FIX 2: LXD installation - try multiple methods in order
-# 1. snap (preferred if available)
-# 2. dnf/yum (distro packages)
-# 3. Fallback with warning
+# 1. apt-get (lxd-installer wrapper on Ubuntu, lxd deb on Debian)
+# 2. snap (Fedora and other snap-only distros)
+# 3. dnf/yum (distro packages)
 install_lxd() {
   info "Checking LXD daemon installation..."
+  refresh_snap_path
 
-  # Check if already installed
-  if command -v lxc >/dev/null 2>&1; then
-    LXC_VER=$(lxc --version 2>/dev/null || echo "ok")
-    success "LXD CLI (lxc) found: ${LXC_VER}"
+  # Already installed? The daemon must be reachable, not just the lxc client.
+  if lxd_daemon_running; then
+    success "LXD daemon running: $(lxc --version 2>/dev/null || echo ok)"
     return 0
   fi
 
-  # Method 1: snap (Ubuntu/Fedora with snap)
-  if command -v snap >/dev/null 2>&1; then
-    info "Installing LXD via snap..."
-    if snap install lxd 2>/dev/null; then
-      success "LXD installed via snap!"
-      refresh_snap_path
-      return 0
-    else
-      warn "snap install failed, trying --classic..."
-      if snap install lxd --classic 2>/dev/null; then
-        success "LXD installed via snap (classic)!"
-        refresh_snap_path
-        return 0
+  # Method 1: apt-get (Ubuntu/Debian)
+  if command -v apt-get >/dev/null 2>&1; then
+    info "Installing LXD via apt-get..."
+    # --allow-releaseinfo-change accepts PPA label changes (e.g. ondrej/php)
+    apt-get update --allow-releaseinfo-change >/dev/null 2>&1 || apt-get update >/dev/null 2>&1 || true
+    # Ubuntu 22.04+ dropped the `lxd` deb package: the daemon is the lxd snap
+    # and snapd is what pulls it in.
+    if ! command -v snap >/dev/null 2>&1; then
+      info "Installing snapd..."
+      apt-get install -y snapd || true
+    fi
+    # `lxd-installer` is the Ubuntu wrapper: it ships /usr/sbin/lxc shims so
+    # the CLI also resolves for non-login shells (ssh, systemd services).
+    if apt-get install -y lxd-installer; then
+      # The wrapper pulls the snap on demand; do it now so the wait below only
+      # has to cover daemon startup.
+      if command -v snap >/dev/null 2>&1; then
+        snap install lxd >/dev/null 2>&1 || true
       fi
+      refresh_snap_path
+      success "LXD installed via apt-get (lxd-installer)!"
+      return 0
+    fi
+    # Debian / older Ubuntu still ship the daemon as a deb package.
+    if apt-get install -y lxd lvm2; then
+      success "LXD installed via apt-get!"
+      return 0
     fi
   fi
 
-  # Method 2: dnf (Fedora / RHEL 9+)
+  # Method 2: snap (Ubuntu 22.04+, Fedora with snap)
+  if install_lxd_snap; then
+    return 0
+  fi
+
+  # Method 3: dnf (Fedora / RHEL 9+)
   if command -v dnf >/dev/null 2>&1; then
     info "Installing LXD via dnf..."
-    if dnf install -y lxd lvm2 2>/dev/null; then
+    if dnf install -y lxd lvm2; then
       success "LXD installed via dnf!"
       return 0
     fi
   fi
 
-  # Method 3: yum (RHEL / CentOS)
+  # Method 4: yum (RHEL / CentOS)
   if command -v yum >/dev/null 2>&1; then
     info "Installing LXD via yum..."
-    if yum install -y lxd lvm2 2>/dev/null; then
+    if yum install -y lxd lvm2; then
       success "LXD installed via yum!"
       return 0
     fi
   fi
 
-  # Method 4: apt-get (Ubuntu/Debian) - with PPA label change handling
-  if command -v apt-get >/dev/null 2>&1; then
-    info "Installing LXD via apt-get..."
-    # lxd lives in the universe repo on Ubuntu, enable it first
-    if command -v add-apt-repository >/dev/null 2>&1; then
-      add-apt-repository -y universe >/dev/null 2>&1 || true
-    fi
-    # --allow-releaseinfo-change accepts PPA label changes (e.g. ondrej/php)
-    apt-get update --allow-releaseinfo-change 2>/dev/null || apt-get update 2>/dev/null || true
-    if apt-get install -y lxd lvm2 2>/dev/null; then
-      success "LXD installed via apt-get!"
-      return 0
-    fi
-    if apt-get install -y lxc lvm2 2>/dev/null; then
-      success "LXD client installed via apt-get!"
-      return 0
-    fi
-  fi
-
-  warn "LXD not auto-installable via package manager - will configure later if already present"
-  return 1
+  error "Gagal menginstall daemon LXD. Jalankan manual: 'snap install lxd' (Ubuntu 22.04+) atau 'apt-get install -y lxd lvm2' (Debian)."
 }
 
 # FIX 3: Wait for LXD daemon to be ready
 wait_lxd_ready() {
-  for _ in $(seq 1 30); do
+  command -v lxc >/dev/null 2>&1 || return 1
+  for _ in $(seq 1 60); do
     if lxc storage list >/dev/null 2>&1; then
       return 0
     fi
@@ -160,7 +177,7 @@ configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
 
   if ! wait_lxd_ready; then
-    error "LXD daemon tidak merespons setelah 30 detik (socket: ${LXD_SOCKET}). Periksa: journalctl -u lxd"
+    error "LXD daemon tidak merespons setelah 60 detik (socket: ${LXD_SOCKET}). Periksa: journalctl -u snap.lxd.daemon (snap) atau journalctl -u lxd (deb)."
   fi
 
   # ── 1. Storage pool (only when LXD is not initialized yet) ───────────────────
@@ -230,10 +247,7 @@ configure_lxd() {
 }
 
 check_lxd() {
-  info "Checking LXD daemon installation..."
-  if ! install_lxd; then
-    error "Gagal menginstall LXD. Install manual: snap install lxd | atau tambahkan repo LXD untuk distro Anda."
-  fi
+  install_lxd
   configure_lxd
   LXD_SOCKET="$(detect_lxd_socket)"
   success "LXD siap dengan socket: ${LXD_SOCKET}"

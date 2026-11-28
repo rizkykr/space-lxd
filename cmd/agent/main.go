@@ -170,7 +170,12 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 					func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 						defer cancel()
-						_ = exec.CommandContext(ctx, "systemctl", "restart", "lxd").Run()
+						// Snap installs run under snap.lxd.daemon, not lxd.
+						unit := "lxd"
+						if strings.HasPrefix(lxdClient.SocketPath, "/var/snap/") {
+							unit = "snap.lxd.daemon"
+						}
+						_ = exec.CommandContext(ctx, "systemctl", "restart", unit).Run()
 					}()
 					*lxdFailCount = 0
 				}
