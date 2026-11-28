@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Regression test for the LXD initialization helpers in install.sh.
+#
+# Bug 1: `lxd init --auto` creates the bridge with managed DNS. On a host that
+# already runs a resolver on port 53 (or where the auto-picked subnet is
+# taken), dnsmasq cannot bind and the whole initialization fails:
+#   "dnsmasq: failed to create listening socket for 10.134.85.1:
+#    Address already in use"
+# It also rolls the storage pool back, so a retry starts from scratch.
+#
+# Usage: bash scripts/test-lxd-init.sh
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+INSTALL_SH="${INSTALL_SH:-${SCRIPT_DIR}/../install.sh}"
+if [ ! -f "$INSTALL_SH" ]; then
+  echo "install.sh not found at ${INSTALL_SH}" >&2
+  exit 1
+fi
+
+PASSED=0
+FAILED=0
+
+check() { # $1 = description, $2 = 0 when the assertion holds
+  if [ "$2" -eq 0 ]; then
+    PASSED=$((PASSED + 1))
+    echo "  PASS  $1"
+  else
+    FAILED=$((FAILED + 1))
+    echo "  FAIL  $1"
+  fi
+}
+
+setup() { # $1 = number of network create attempts that must fail
+  WORK="$(mktemp -d)"
+  BIN="${WORK}/bin"
+  LOG="${WORK}/calls.log"
+  : > "$LOG"
+  mkdir -p "$BIN"
+
+  cat > "${BIN}/lxc" <<'EOF'
+#!/bin/bash
+echo "lxc $*" >> "$MOCK_LOG"
+case "$1 $2" in
+  "network show")
+    [ -f "$MOCK_NETWORK" ] && exit 0
+    exit 1 ;;
+  "network create")
+    ATTEMPTS=$(cat "$MOCK_ATTEMPTS" 2>/dev/null || echo 0)
+    ATTEMPTS=${ATTEMPTS:-0}
+    if [ "$ATTEMPTS" -lt "${MOCK_FAIL_CREATE:-0}" ]; then
+      echo "$((ATTEMPTS + 1))" > "$MOCK_ATTEMPTS"
+      exit 1
+    fi
+    touch "$MOCK_NETWORK"
+    exit 0 ;;
+  "storage list")
+    [ -f "$MOCK_POOL" ] && echo "default"
+    exit 0 ;;
+  "storage create")
+    if [ "$4" = "${MOCK_POOL_DRIVER:-dir}" ]; then
+      touch "$MOCK_POOL"; exit 0
+    fi
+    exit 1 ;;
+  "storage delete")
+    rm -f "$MOCK_POOL"; exit 0 ;;
+esac
+exit 0
+EOF
+
+  cat > "${BIN}/ip" <<'EOF'
+#!/bin/bash
+echo "ip $*" >> "$MOCK_LOG"
+[ -f "$MOCK_BRIDGE" ] && exit 0
+exit 1
+EOF
+
+  # Keep the test away from the real filesystem.
+  printf '#!/bin/bash\nexit 0\n' > "${BIN}/mkdir"
+  printf '#!/bin/bash\nexit 0\n' > "${BIN}/truncate"
+  [ "${MOCK_ZFS:-0}" = "1" ] && printf '#!/bin/bash\nexit 0\n' > "${BIN}/zfs"
+  [ "${MOCK_ZFS:-0}" = "1" ] && printf '#!/bin/bash\nexit 0\n' > "${BIN}/zpool"
+  [ "${MOCK_LVM:-0}" = "1" ] && printf '#!/bin/bash\nexit 0\n' > "${BIN}/lvcreate"
+  chmod +x "${BIN}"/*
+
+  export MOCK_LOG="$LOG" MOCK_ATTEMPTS="${WORK}/attempts"
+  export MOCK_NETWORK="${WORK}/network" MOCK_BRIDGE="${WORK}/bridge"
+  export MOCK_POOL="${WORK}/pool"
+  echo "0" > "$MOCK_ATTEMPTS"
+
+  # install.sh without the main() call so the helpers can be called directly.
+  sed '$ d' "$INSTALL_SH" > "${WORK}/install-lib.sh"
+}
+
+run_helper() { # $1 = helper name
+  OUT="$(cd "$WORK" && PATH="${BIN}:/usr/bin:/bin" \
+    MOCK_FAIL_CREATE="${MOCK_FAIL_CREATE:-0}" MOCK_POOL_DRIVER="${MOCK_POOL_DRIVER:-dir}" \
+    bash -c "source '${WORK}/install-lib.sh'; $1" 2>&1)"
+  RC=$?
+}
+
+cleanup() { rm -rf "$WORK"; }
+
+echo "== Scenario: managed DNS works on the first try =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_lxd_network
+check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "managed DNS was requested" "$(grep -q 'dns.mode=managed' "$LOG" && echo 0 || echo 1)"
+check "auto subnet was requested" "$(grep -q 'ipv4.address=auto' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: auto subnet collides, fixed subnet is used =="
+MOCK_FAIL_CREATE=1 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_lxd_network
+check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "fixed subnet was tried" "$(grep -q 'ipv4.address=10.10.0.1/24' "$LOG" && echo 0 || echo 1)"
+check "managed DNS was still requested" "$(grep -q 'dns.mode=managed' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: port 53 is taken, DNS management is disabled =="
+MOCK_FAIL_CREATE=2 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_lxd_network
+check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "dns.mode=none was used" "$(grep -q 'dns.mode=none' "$LOG" && echo 0 || echo 1)"
+check "the user is warned" "$(echo "$OUT" | grep -q 'DNS host' && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: every network configuration fails =="
+MOCK_FAIL_CREATE=3 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_lxd_network
+check "ensure_lxd_network fails" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+check "all three configurations were tried" "$([ "$(grep -c 'lxc network create' "$LOG")" -eq 3 ] && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: a working bridge already exists =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+touch "$MOCK_NETWORK" "$MOCK_BRIDGE"
+run_helper ensure_lxd_network
+check "ensure_lxd_network succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "no network was created" "$([ "$(grep -c 'lxc network create' "$LOG")" -eq 0 ] && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: ZFS is available =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=1 MOCK_LVM=0 MOCK_POOL_DRIVER=zfs
+setup
+run_helper ensure_lxd_storage
+check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "a zfs pool was created" "$(grep -q 'lxc storage create default zfs' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: only LVM is available =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=1 MOCK_POOL_DRIVER=lvm
+setup
+run_helper ensure_lxd_storage
+check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "an lvm pool was created" "$(grep -q 'lxc storage create default lvm' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: no accelerated backend, dir is used =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=0 MOCK_LVM=0 MOCK_POOL_DRIVER=dir
+setup
+run_helper ensure_lxd_storage
+check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "a dir pool was created" "$(grep -q 'lxc storage create default dir' "$LOG" && echo 0 || echo 1)"
+cleanup
+
+echo "== Scenario: an existing pool is kept =="
+MOCK_FAIL_CREATE=0 MOCK_ZFS=1 MOCK_LVM=0 MOCK_POOL_DRIVER=zfs
+setup
+touch "$MOCK_POOL"
+run_helper ensure_lxd_storage
+check "ensure_lxd_storage succeeds" "$([ "$RC" -eq 0 ] && echo 0 || echo 1)"
+check "no pool was created" "$([ "$(grep -c 'lxc storage create' "$LOG")" -eq 0 ] && echo 0 || echo 1)"
+cleanup
+
+echo
+echo "passed=${PASSED} failed=${FAILED}"
+[ "$FAILED" -eq 0 ]

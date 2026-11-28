@@ -101,28 +101,37 @@ if ! lxc storage list >/dev/null 2>&1; then
     echo "${RED}✗ Gagal menginstall daemon LXD. Jalankan manual: snap install lxd${R}"
     exit 1
   fi
-  lxd init --auto || true
 else
   LXC_VER=$(lxc --version 2>/dev/null || echo "ok")
   echo "${GRN}✓ LXD Daemon terdeteksi (${LXC_VER}).${R}"
 fi
 
 # ── Best-Performance Storage Pool (ZFS > LVM-thin > dir, verified) ──────────────
+# Pool dibuat eksplisit (bukan lewat `lxd init --auto`): alur auto ikut
+# membuat bridge dan memundurkan pool kalau bridge gagal start.
 if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
-  if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1 &&
-     lxd init --auto --storage-backend=zfs --storage-create-loop=10GB --storage-pool=default >/dev/null 2>&1 &&
-     lxc storage list --format=csv 2>/dev/null | grep -q .; then
-    echo "${CYN}⚙ LXD initialized with ZFS storage pool (best performance).${R}"
-  elif command -v lvcreate >/dev/null 2>&1 &&
-       lxd init --auto --storage-backend=lvm --storage-create-loop=10GB --storage-pool=default >/dev/null 2>&1 &&
-       lxc storage list --format=csv 2>/dev/null | grep -q .; then
-    echo "${CYN}⚙ LXD initialized with LVM-thin storage pool (copy-on-write).${R}"
-  else
-    echo "${YLW}⚠ ZFS/LVM unavailable or failed; initializing LXD with default (dir) storage.${R}"
-    if ! lxd init --auto; then
-      echo "${RED}✗ Gagal menginisialisasi LXD. Periksa daemon LXD.${R}"
-      exit 1
+  POOL_FILE="/var/lib/lxd/space-lxd-pool.img"
+  mkdir -p /var/lib/lxd
+  POOL_OK=0
+  if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1; then
+    truncate -s 10G "$POOL_FILE"
+    if lxc storage create default zfs source="$POOL_FILE" zfs.pool_name=lxd >/dev/null 2>&1; then
+      echo "${CYN}⚙ LXD storage pool: ZFS (best performance).${R}"
+      POOL_OK=1
     fi
+    lxc storage delete default >/dev/null 2>&1 || true
+  fi
+  if [ "$POOL_OK" -eq 0 ] && command -v lvcreate >/dev/null 2>&1; then
+    truncate -s 10G "$POOL_FILE"
+    if lxc storage create default lvm source="$POOL_FILE" lvm.vg_name=lxd lvm.thinpool_name=lxd >/dev/null 2>&1; then
+      echo "${CYN}⚙ LXD storage pool: LVM-thin (copy-on-write).${R}"
+      POOL_OK=1
+    fi
+    lxc storage delete default >/dev/null 2>&1 || true
+  fi
+  if [ "$POOL_OK" -eq 0 ]; then
+    echo "${YLW}⚠ ZFS/LVM unavailable or failed; using default (dir) storage.${R}"
+    lxc storage create default dir >/dev/null 2>&1 || true
   fi
 fi
 
@@ -132,26 +141,44 @@ if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
 fi
 
 # ── Managed bridge with NAT + DHCP (auto subnet, avoids collisions) ─────────────
+# DNS listener gagal bind kalau host sudah punya resolver di port 53 atau
+# subnet auto sudah dipakai, jadi coba konfigurasi yang lebih sederhana.
+if lxc network show lxdbr0 >/dev/null 2>&1; then
+  if ! command -v ip >/dev/null 2>&1 || ip link show lxdbr0 >/dev/null 2>&1; then
+    :
+  else
+    lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  fi
+fi
 if ! lxc network show lxdbr0 >/dev/null 2>&1; then
-  echo "${CYN}⚡ Constructing managed bridge 'lxdbr0' (NAT + DHCP + DNS)...${R}"
-  if ! lxc network create lxdbr0 \
-      ipv4.address=auto \
-      ipv4.nat=true \
-      ipv4.dhcp=true \
-      ipv6.address=auto \
-      ipv6.nat=true \
-      dns.mode=managed; then
+  NETWORK_OK=0
+  for NET_OPTS in \
+    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=auto ipv6.nat=true dns.mode=managed" \
+    "ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed" \
+    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none"; do
+    echo "${CYN}⚡ Constructing managed bridge 'lxdbr0' (${NET_OPTS})...${R}"
+    # shellcheck disable=SC2086  # opsi dipecah jadi argumen terpisah
+    if lxc network create lxdbr0 $NET_OPTS >/dev/null 2>&1; then
+      NETWORK_OK=1
+      break
+    fi
+    lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  done
+  if [ "$NETWORK_OK" -ne 1 ]; then
     echo "${RED}✗ Gagal membuat network 'lxdbr0'. Periksa daemon LXD.${R}"
     exit 1
   fi
 fi
 
-# Repair an existing lxdbr0: ensure NAT + DHCP + managed DNS (idempotent)
+# Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)
 lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
 lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
-lxc network set lxdbr0 dns.mode=managed 2>/dev/null || true
 
-# ── Default profile MUST have eth0 pointing to lxdbr0 ──────────────────────────
+# ── Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────────
+if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
+  lxc profile device remove default root >/dev/null 2>&1 || true
+  lxc profile device add default root disk path=/ pool=default source=default
+fi
 if ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
   lxc profile device remove default eth0 >/dev/null 2>&1 || true
   lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0

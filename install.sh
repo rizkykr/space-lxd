@@ -172,6 +172,73 @@ detect_lxd_socket() {
   echo "/var/lib/lxd/unix.socket"
 }
 
+# Storage pool: ZFS > LVM-thin > dir.
+# Created explicitly instead of through `lxd init --auto`: the auto flow also
+# creates the bridge and rolls the pool back when the bridge cannot start.
+ensure_lxd_storage() {
+  if lxc storage list --format=csv 2>/dev/null | grep -q .; then
+    return 0
+  fi
+
+  local loop="/var/lib/lxd/space-lxd-pool.img"
+  mkdir -p /var/lib/lxd 2>/dev/null || true
+
+  if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1; then
+    truncate -s 10G "$loop"
+    if lxc storage create default zfs source="$loop" zfs.pool_name=lxd; then
+      info "LXD storage pool: ZFS (best performance)."
+      return 0
+    fi
+    lxc storage delete default >/dev/null 2>&1 || true
+  fi
+
+  if command -v lvcreate >/dev/null 2>&1; then
+    truncate -s 10G "$loop"
+    if lxc storage create default lvm source="$loop" lvm.vg_name=lxd lvm.thinpool_name=lxd; then
+      info "LXD storage pool: LVM-thin (copy-on-write)."
+      return 0
+    fi
+    lxc storage delete default >/dev/null 2>&1 || true
+  fi
+
+  warn "ZFS/LVM tidak tersedia atau gagal; memakai storage pool dir."
+  lxc storage create default dir
+}
+
+# Managed bridge with NAT + DHCP. The DNS listener fails to bind when the host
+# already runs a resolver on port 53 or when the auto-picked subnet is taken,
+# so try simpler configurations before giving up.
+ensure_lxd_network() {
+  if lxc network show lxdbr0 >/dev/null 2>&1; then
+    # Keep a working network; a half-created one is recreated.
+    if ! command -v ip >/dev/null 2>&1 || ip link show lxdbr0 >/dev/null 2>&1; then
+      return 0
+    fi
+    lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  fi
+
+  local attempts=(
+    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=auto ipv6.nat=true dns.mode=managed"
+    "ipv4.address=10.10.0.1/24 ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=managed"
+    "ipv4.address=auto ipv4.nat=true ipv4.dhcp=true ipv6.address=none dns.mode=none"
+  )
+  local attempt
+  for attempt in "${attempts[@]}"; do
+    info "Membuat managed bridge 'lxdbr0' (${attempt})..."
+    # shellcheck disable=SC2086  # the option list is intentionally word-split
+    if lxc network create lxdbr0 $attempt; then
+      case "$attempt" in
+        *dns.mode=none*)
+          warn "Port 53 dipakai resolver host; bridge tanpa DNS terkelola (container memakai DNS host)."
+          ;;
+      esac
+      return 0
+    fi
+    lxc network delete lxdbr0 >/dev/null 2>&1 || true
+  done
+  return 1
+}
+
 # FIX 3 continued: Configure LXD after installation
 configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
@@ -181,48 +248,28 @@ configure_lxd() {
   fi
 
   # ── 1. Storage pool (only when LXD is not initialized yet) ───────────────────
-  if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
-    # Try ZFS first (best performance)
-    if command -v zfs >/dev/null 2>&1 && command -v zpool >/dev/null 2>&1 &&
-       lxd init --auto --storage-backend=zfs --storage-create-loop=10GB --storage-pool=default >/dev/null 2>&1 &&
-       lxc storage list --format=csv 2>/dev/null | grep -q .; then
-      info "LXD initialized with ZFS storage pool (best performance)."
-    elif command -v lvcreate >/dev/null 2>&1 &&
-         lxd init --auto --storage-backend=lvm --storage-create-loop=10GB --storage-pool=default >/dev/null 2>&1 &&
-         lxc storage list --format=csv 2>/dev/null | grep -q .; then
-      info "LXD initialized with LVM-thin storage pool (copy-on-write)."
-    else
-      warn "ZFS/LVM tidak tersedia atau gagal; menginisialisasi LXD dengan storage default (dir)."
-      if ! lxd init --auto; then
-        error "Gagal menginisialisasi LXD (lxd init --auto). Periksa daemon LXD."
-      fi
-    fi
+  if ! ensure_lxd_storage; then
+    error "Gagal membuat storage pool LXD. Periksa daemon LXD."
   fi
 
   if ! lxc storage list --format=csv 2>/dev/null | grep -q .; then
     error "LXD tidak memiliki storage pool. Periksa daemon LXD."
   fi
 
-  # ── 2. Managed bridge with NAT + DHCP (auto subnet, avoids collisions) ────────
-  if ! lxc network show lxdbr0 >/dev/null 2>&1; then
-    info "Membuat managed bridge 'lxdbr0' (NAT + DHCP + DNS)..."
-    if ! lxc network create lxdbr0 \
-        ipv4.address=auto \
-        ipv4.nat=true \
-        ipv4.dhcp=true \
-        ipv6.address=auto \
-        ipv6.nat=true \
-        dns.mode=managed; then
-      error "Gagal membuat network 'lxdbr0'. Periksa daemon LXD."
-    fi
+  # ── 2. Managed bridge with NAT + DHCP ────────────────────────────────────────
+  if ! ensure_lxd_network; then
+    error "Gagal membuat network 'lxdbr0'. Periksa daemon LXD dan journalctl -u snap.lxd.daemon."
   fi
 
-  # Repair an existing lxdbr0: ensure NAT + DHCP + managed DNS (idempotent)
+  # Repair an existing lxdbr0: ensure NAT + DHCP (idempotent)
   lxc network set lxdbr0 ipv4.nat=true 2>/dev/null || true
   lxc network set lxdbr0 ipv4.dhcp=true 2>/dev/null || true
-  lxc network set lxdbr0 dns.mode=managed 2>/dev/null || true
 
-  # ── 3. Default profile MUST have eth0 pointing to lxdbr0 ─────────────────────
+  # ── 3. Default profile MUST have root disk + eth0 pointing to lxdbr0 ─────────
+  if ! lxc profile device get default root pool 2>/dev/null | grep -qx default; then
+    lxc profile device remove default root >/dev/null 2>&1 || true
+    lxc profile device add default root disk path=/ pool=default source=default
+  fi
   if ! lxc profile device get default eth0 parent 2>/dev/null | grep -qx lxdbr0; then
     lxc profile device remove default eth0 >/dev/null 2>&1 || true
     lxc profile device add default eth0 nictype=bridged parent=lxdbr0 name=eth0
