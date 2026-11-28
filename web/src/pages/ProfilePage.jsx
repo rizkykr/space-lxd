@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, Button, Input } from '../components/ui/primitives';
+import { Card, Button, Field, FieldLabel, Input } from '../components/ui/primitives';
 import { Key, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useAuth } from '../utils/authContext';
@@ -40,15 +40,15 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="console-page max-w-2xl">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+        <h1 className="console-page-title">
           {t('profile.title')}
         </h1>
-        <p className="text-xs text-muted-foreground mt-1">{t('profile.subtitle')}</p>
+        <p className="console-page-description">{t('profile.subtitle')}</p>
       </div>
 
-      <Card className="p-6 space-y-6">
+      <Card className="flex flex-col gap-6 p-4 sm:p-6">
         <div className="flex items-center gap-4 border-b border-border pb-5">
           <div className="size-14 rounded-2xl bg-primary text-primary-foreground font-bold text-xl flex items-center justify-center shadow">
             {user?.username ? user.username[0].toUpperCase() : 'A'}
@@ -59,48 +59,54 @@ export function ProfilePage() {
           </div>
         </div>
 
-        <form onSubmit={handleChangePassword} className="space-y-4 text-xs font-sans">
+        <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Key className="size-4 text-primary" />
             <span>{t('profile.changePassword')}</span>
           </h3>
 
           {statusMsg.text && (
-            <div className={`p-3 rounded-md flex items-center gap-2 font-mono ${statusMsg.type === 'success' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-destructive/10 text-destructive-foreground border border-destructive/30'}`}>
+            <div className={`p-3 rounded-md flex items-center gap-2 font-mono ${statusMsg.type === 'success' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-destructive/10 text-destructive border border-destructive/30'}`}>
               {statusMsg.type === 'success' ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
               <span>{statusMsg.text}</span>
             </div>
           )}
 
-          <div>
-            <label className="block text-foreground font-medium mb-1">{t('profile.currentPassword')}</label>
+          <Field>
+            <FieldLabel htmlFor="old_password">{t('profile.currentPassword')}</FieldLabel>
             <Input
+              id="old_password"
+              autoComplete="current-password"
               type="password"
               value={passForm.old_password}
               onChange={(e) => setPassForm({ ...passForm, old_password: e.target.value })}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-foreground font-medium mb-1">{t('profile.newPassword')}</label>
+          <Field>
+            <FieldLabel htmlFor="new_password">{t('profile.newPassword')}</FieldLabel>
             <Input
+              id="new_password"
+              autoComplete="new-password"
               type="password"
               value={passForm.new_password}
               onChange={(e) => setPassForm({ ...passForm, new_password: e.target.value })}
               required
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-foreground font-medium mb-1">{t('profile.confirmPassword')}</label>
+          <Field>
+            <FieldLabel htmlFor="confirm_password">{t('profile.confirmPassword')}</FieldLabel>
             <Input
+              id="confirm_password"
+              autoComplete="new-password"
               type="password"
               value={passForm.confirm_password}
               onChange={(e) => setPassForm({ ...passForm, confirm_password: e.target.value })}
               required
             />
-          </div>
+          </Field>
 
           <Button type="submit">
             {t('profile.updatePassword')}

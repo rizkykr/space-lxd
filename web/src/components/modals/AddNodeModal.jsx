@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, Button, Input } from '../ui/primitives';
 import { Server, X, Copy, Check, Sparkles } from 'lucide-react';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useI18n } from '../../i18n';
 
 export function AddNodeModal({ joinTokenData, nodes, onClose }) {
@@ -9,6 +10,13 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   const [copied, setCopied] = useState(false);
   const [detectedNode, setDetectedNode] = useState(null);
   const knownIds = useRef(null);
+  const dialogRef = useRef(null);
+  useFocusTrap(dialogRef, true);
+  useEffect(() => {
+    const close = (event) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [onClose]);
 
   // Realtime detection via the dashboard WebSocket snapshot (no polling):
   // when a new node appears in `nodes`, flag it as joined.
@@ -63,10 +71,10 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <Card className="max-w-xl w-full p-6 space-y-5 shadow-2xl relative border-border">
+    <div ref={dialogRef} className="fixed inset-0 z-50 console-modal-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="add-node-title">
+      <Card className="console-dialog max-w-xl w-full p-4 sm:p-6 flex flex-col gap-5 relative">
         <div className="flex items-center justify-between border-b border-border pb-4">
-          <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+          <h3 id="add-node-title" className="text-base font-bold text-foreground flex items-center gap-2">
             <Server className="size-5 text-primary" />
             <span>{t('addnode.title')}</span>
           </h3>
@@ -89,10 +97,11 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
         ) : (
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-mono uppercase text-muted-foreground font-bold">
+              <label htmlFor="worker-name" className="text-xs font-mono uppercase text-muted-foreground font-bold">
                 {t('addnode.nodeName')}
               </label>
               <Input
+                id="worker-name"
                 type="text"
                 value={nodeNameInput}
                 onChange={(e) => setNodeNameInput(e.target.value)}

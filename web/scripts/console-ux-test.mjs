@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch({ chromiumSandbox: true });
+const errors = [];
+const base = 'http://console.test';
+const entry = resolve(process.argv[2] ?? 'dist');
+let launchPayload;
+const sample = [{
+  id: 'local-master', name: 'Atlas', status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
+  ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
+  instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8' }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
+}];
+
+async function makePage(viewport, { auth = true, setup = false, theme = 'light' } = {}) {
+  const page = await browser.newPage({ viewport });
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(({ auth, theme }) => {
+    localStorage.setItem('lxd_theme', theme);
+    localStorage.setItem('space_lxd_welcome_seen', 'true');
+    if (auth) {
+      localStorage.setItem('lxd_token', 'fixture');
+      localStorage.setItem('lxd_user', JSON.stringify({ username: 'admin' }));
+    }
+  }, { auth, theme });
+  await page.routeWebSocket('**/ws/dashboard**', socket => socket.send(JSON.stringify(sample)));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== base) return route.abort();
+    if (url.pathname === '/api/auth/status') return route.fulfill({ json: { setup_completed: !setup } });
+    if (url.pathname === '/api/system/version') return route.fulfill({ json: {} });
+    if (url.pathname === '/api/images') return route.fulfill({ json: {
+      images: [{ alias: 'ubuntu:24.04', type: 'container' }, { alias: 'images:debian/13', type: 'container' }],
+    } });
+    if (url.pathname === '/api/nodes/local-master/action') {
+      const payload = route.request().postDataJSON();
+      if (payload.action !== "launch") return route.fulfill({ json: {} });
+      launchPayload = payload;
+      return route.fulfill({ contentType: 'text/plain', body: '✅ SUCCESS\n' });
+    }
+    if (url.pathname === '/api/settings') return route.fulfill({ json: {} });
+    if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
+    if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
+    return route.fulfill({ path: url.pathname.startsWith('/assets/') ? join(entry, url.pathname) : join(entry, 'index.html') });
+  });
+  return page;
+}
+
+try {
+  const desktop = await makePage({ width: 1440, height: 1000 });
+  await desktop.goto(base);
+  await desktop.getByRole('heading', { name: 'Cluster overview' }).waitFor();
+  await desktop.getByRole('link', { name: 'web-prod' }).waitFor();
+  await desktop.getByRole('searchbox').fill('db-stage');
+  assert.equal(await desktop.getByRole('link', { name: 'web-prod' }).count(), 0);
+  await desktop.getByRole('link', { name: 'db-stage' }).click();
+  await desktop.waitForURL('**/lxds/local-master/db-stage');
+  await desktop.getByRole('heading', { name: 'db-stage' }).waitFor();
+  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
+    await desktop.goto(base + route);
+    await desktop.locator('main h1').waitFor();
+    assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
+  }
+  const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark' });
+  await mobile.goto(base);
+  await mobile.getByRole('heading', { name: 'Cluster overview' }).waitFor();
+  await mobile.getByRole('link', { name: 'web-prod' }).waitFor();
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await mobile.getByRole('button', { name: 'Navigation' }).click();
+  await mobile.getByRole('dialog', { name: 'Navigation' }).waitFor();
+  await mobile.keyboard.press('Escape');
+  await mobile.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
+  assert.equal(await mobile.getByRole('button', { name: 'Navigation' }).evaluate(el => el === document.activeElement), true);
+  await mobile.getByRole('button', { name: 'Create instance' }).click();
+  const wizard = mobile.getByRole('dialog', { name: 'Create LXD Container Wizard' });
+  await wizard.waitFor();
+  assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true);
+  await wizard.getByRole('button', { name: 'Next: Choose OS Image' }).click();
+  await wizard.getByRole('alert').filter({ hasText: 'Container name is required!' }).waitFor();
+  const instanceName = wizard.locator('#instance-name');
+  assert.equal(await instanceName.evaluate(el => el === document.activeElement), true);
+  await instanceName.fill('web-test');
+  await wizard.getByRole('button', { name: 'Next: Choose OS Image' }).click();
+  await wizard.getByLabel('Distribution').selectOption('debian');
+  await wizard.getByLabel('Version', { exact: true }).selectOption('images:debian/13');
+  for (const label of ['Next: Hardware Specs', 'Next: Access & SSH', 'Next: App Template', 'Next: Review Summary']) {
+    await wizard.getByRole('button', { name: label }).click();
+    assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true, label);
+  }
+  assert.equal(launchPayload, undefined, 'Entering review must not submit the launch request');
+  await wizard.getByRole('button', { name: 'Launch & Deploy LXD Container' }).click();
+  await wizard.getByRole('button', { name: 'Done & Close' }).click();
+  assert.equal(launchPayload.name, 'web-test');
+  assert.equal(launchPayload.image, 'images:debian/13');
+  await wizard.waitFor({ state: 'hidden' });
+  await mobile.getByRole('button', { name: 'Add Worker Node' }).click();
+  const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
+  await joinDialog.waitFor();
+  await mobile.keyboard.press('Escape');
+  await joinDialog.waitFor({ state: 'hidden' });
+  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
+    await mobile.goto(base + route);
+    await mobile.locator('main h1').waitFor();
+    assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
+  }
+  const login = await makePage({ width: 1440, height: 900 }, { auth: false });
+  await login.goto(base + '/login');
+  await login.locator('#login-password').waitFor();
+  const setup = await makePage({ width: 390, height: 844 }, { auth: false, setup: true });
+  await setup.goto(base + '/setup');
+  await setup.locator('main h1').waitFor();
+  assert.equal(await setup.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'setup');
+  assert.deepEqual(errors, []);
+  console.log('Console browser checks passed.');
+} finally {
+  await browser.close();
+}

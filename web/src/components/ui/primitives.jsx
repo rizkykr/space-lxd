@@ -1,9 +1,11 @@
 import React from 'react';
 
 export function Button({ variant = 'default', size = 'default', className = '', children, ...props }) {
-  const base = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
+  const base = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
   const variants = {
-    default: 'bg-primary text-primary-foreground shadow hover:bg-primary/90',
+    default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+    hero: 'console-hero-button',
+    heroOutline: 'console-hero-button-outline',
     secondary: 'bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80',
     outline: 'border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground',
     ghost: 'hover:bg-accent hover:text-accent-foreground',
@@ -11,10 +13,10 @@ export function Button({ variant = 'default', size = 'default', className = '', 
     link: 'text-primary underline-offset-4 hover:underline'
   };
   const sizes = {
-    default: 'h-9 px-4 py-2',
+    default: 'min-h-10 px-4 py-2',
     sm: 'h-8 rounded-md px-3 text-xs',
     lg: 'h-10 rounded-md px-8',
-    icon: 'size-9 p-0'
+    icon: 'size-10 p-0'
   };
 
   return (
@@ -44,7 +46,7 @@ export function Badge({ variant = 'default', className = '', children, ...props 
 }
 
 export function Card({ className = '', children, ...props }) {
-  return <div className={`rounded-xl border border-border bg-card text-card-foreground shadow-sm ${className}`} {...props}>{children}</div>;
+  return <div className={`rounded-xl border border-border bg-card text-card-foreground ${className}`} {...props}>{children}</div>;
 }
 
 export function CardHeader({ className = '', children, ...props }) {
@@ -70,7 +72,7 @@ export function CardFooter({ className = '', children, ...props }) {
 export function Input({ className = '', ...props }) {
   return (
     <input
-      className={`flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs font-mono shadow-sm transition-colors file:border-0 file:bg-transparent file:text-xs file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors file:border-0 file:bg-transparent file:text-xs file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
       {...props}
     />
   );
@@ -79,7 +81,7 @@ export function Input({ className = '', ...props }) {
 export function Select({ className = '', children, ...props }) {
   return (
     <select
-      className={`flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
       {...props}
     >
       {children}
@@ -90,8 +92,20 @@ export function Select({ className = '', children, ...props }) {
 export function Textarea({ className = '', ...props }) {
   return (
     <textarea
-      className={`flex min-h-[80px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-xs font-mono shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      className={`flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
       {...props}
     />
   );
+}
+
+export function Field({ children, ...props }) {
+  return <div data-slot="field" className="flex min-w-0 flex-col gap-2" {...props}>{children}</div>;
+}
+
+export function FieldLabel({ children, ...props }) {
+  return <label className="text-sm font-semibold" {...props}>{children}</label>;
+}
+
+export function Table({ children, ...props }) {
+  return <div className="console-table-scroll"><table className="console-table" {...props}>{children}</table></div>;
 }

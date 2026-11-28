@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import { Card, Button, Input } from '../components/ui/primitives';
+import { Card, Button, Field, FieldLabel, Input } from '../components/ui/primitives';
+import { AuthLayout } from '../components/layout/AuthLayout';
 import { useI18n } from '../i18n';
 import { AlertCircle, Loader2 } from 'lucide-react';
 
@@ -29,36 +30,34 @@ export function LoginPage({ onLoginSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
-      <Card className="max-w-md w-full p-6 sm:p-8 space-y-6 shadow-2xl border-border">
-        <div className="text-center space-y-2 pt-2">
-          <div className="inline-flex items-center justify-center size-12 rounded-2xl bg-primary/10 border border-primary/20 text-primary text-2xl shadow">
-            🪐
-          </div>
-          <h1 className="text-xl font-bold text-foreground tracking-tight">
+    <AuthLayout>
+      <Card className="console-signin">
+        <div className="flex flex-col gap-2">
+          <h1 className="console-auth-title">
             {t('auth.login.title')}
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {t('auth.login.subtitle')}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs font-mono">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           {error && (
-            <div className="p-3 bg-destructive/10 border border-destructive/30 text-destructive rounded-lg flex items-center gap-2">
+            <div role="alert" className="p-3 bg-destructive/10 border border-destructive/30 text-destructive rounded-lg flex items-center gap-2">
               <AlertCircle className="size-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
-          <div>
-            <label htmlFor="login-username" className="block text-foreground font-medium mb-1">
+          <Field>
+            <FieldLabel htmlFor="login-username">
               {t('auth.login.username')}
-            </label>
+            </FieldLabel>
             <form.Field name="username">
               {(field) => (
                 <Input
                   id="login-username"
+                  autoComplete="username"
                   type="text"
                   value={field.state.value}
                   onBlur={field.handleBlur}
@@ -68,15 +67,16 @@ export function LoginPage({ onLoginSuccess }) {
                 />
               )}
             </form.Field>
-          </div>
-          <div>
-            <label htmlFor="login-password" className="block text-foreground font-medium mb-1">
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="login-password">
               {t('auth.login.password')}
-            </label>
+            </FieldLabel>
             <form.Field name="password">
               {(field) => (
                 <Input
                   id="login-password"
+                  autoComplete="current-password"
                   type="password"
                   value={field.state.value}
                   onBlur={field.handleBlur}
@@ -86,7 +86,7 @@ export function LoginPage({ onLoginSuccess }) {
                 />
               )}
             </form.Field>
-          </div>
+          </Field>
 
           <Button type="submit" className="w-full font-semibold" disabled={loading}>
             {loading ? (
@@ -100,7 +100,7 @@ export function LoginPage({ onLoginSuccess }) {
           </Button>
         </form>
       </Card>
-    </div>
+    </AuthLayout>
   );
 }
 

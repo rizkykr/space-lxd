@@ -89,28 +89,28 @@ export function SettingsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+        <h1 className="console-page-title">
           {t('settings.title')}
         </h1>
-        <p className="text-xs text-muted-foreground mt-1">{t('settings.subtitle')}</p>
+        <p className="console-page-description">{t('settings.subtitle')}</p>
       </div>
 
       {/* Domain Match Warning Banner */}
       {!isDomainMatching && (
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-xs flex items-start gap-3 shadow-md">
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm flex items-start gap-3 shadow-md">
           <AlertTriangle className="size-5 shrink-0 text-amber-400 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-bold text-amber-200">⚠️ {t('settings.domainWarning')}</p>
-            <p className="text-[11px] text-amber-300/80 font-sans">
+            <p className="font-bold text-amber-800 dark:text-amber-200">⚠️ {t('settings.domainWarning')}</p>
+            <p className="text-[11px] text-amber-800 dark:text-amber-200">
               {t('settings.domainMismatch', { origin: currentOrigin, url: settings.master_public_url })}
             </p>
             <div className="pt-1 flex items-center gap-2 font-sans">
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 text-[11px] border-amber-500/40 hover:bg-amber-500/20 text-amber-200"
+                className="h-7 text-[11px] border-amber-500/40 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200"
                 onClick={() => setSettings({ ...settings, master_public_url: currentOrigin })}
               >
                 {t('settings.useCurrent', { url: currentOrigin })}
@@ -121,9 +121,9 @@ export function SettingsPage() {
       )}
 
       {/* Vertical/Horizontal Tabs Layout Structure */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-start">
+      <div className="console-settings-grid">
         {/* Responsive Tabs Navigation */}
-        <Card className="p-2 flex md:flex-col overflow-x-auto gap-1 font-sans text-xs shrink-0 scrollbar-none">
+        <Card className="console-settings-nav">
           <button
             onClick={() => setActiveTab('system')}
             className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-left transition-all whitespace-nowrap shrink-0 ${
@@ -226,7 +226,7 @@ export function SettingsPage() {
                     ) : (
                       <>
                         <AlertTriangle className="size-4 text-amber-400" />
-                        <span className="font-bold text-amber-200">{t('settings.domainWarning')}</span>
+                        <span className="font-bold text-amber-800 dark:text-amber-200">{t('settings.domainWarning')}</span>
                       </>
                     )}
                   </div>

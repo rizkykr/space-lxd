@@ -264,7 +264,7 @@ export function LXDDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       {/* Breadcrumb Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -280,7 +280,7 @@ export function LXDDetailPage() {
             <span className="text-foreground font-semibold">{lxdName}</span>
           </div>
           <div className="flex items-center gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
+            <h1 className="console-page-title flex items-center gap-2">
               <span className={`size-2.5 rounded-full ${isRunning ? 'bg-emerald-400 animate-pulse' : isFrozen ? 'bg-amber-400' : 'bg-muted-foreground'}`}></span>
               <span>{lxdName}</span>
             </h1>

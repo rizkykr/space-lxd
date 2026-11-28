@@ -68,13 +68,13 @@ export function MonitoringPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+          <h1 className="console-page-title">
             {t('mon.title')}
           </h1>
-          <p className="text-xs text-muted-foreground mt-1">{t('mon.subtitle')}</p>
+          <p className="console-page-description">{t('mon.subtitle')}</p>
         </div>
 
         <Select
@@ -82,8 +82,8 @@ export function MonitoringPage() {
           onChange={(e) => setSelectedNodeId(e.target.value)}
           className="w-full sm:w-64"
         >
-          <option value="all">🌐 {t('mon.allNodes', { n: nodes.length })}</option>
-          {nodes.map(n => <option key={n.id} value={n.id}>🖥 {t('mon.node', { name: n.name })}</option>)}
+          <option value="all">{t('mon.allNodes', { n: nodes.length })}</option>
+          {nodes.map(n => <option key={n.id} value={n.id}>{t('mon.node', { name: n.name })}</option>)}
         </Select>
       </div>
 
@@ -93,7 +93,7 @@ export function MonitoringPage() {
           const nodeLXDs = node.instances || [];
 
           return (
-            <Card key={node.id} className="p-6 space-y-6 shadow-md border-border">
+            <Card key={node.id} className="console-monitor-card">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
                   <div className="flex items-center gap-3">

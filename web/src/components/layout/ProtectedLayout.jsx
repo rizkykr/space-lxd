@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 import { Outlet } from '@tanstack/react-router';
 import { OutletContext } from '../../utils/outletContext';
 import { Sidebar } from './Sidebar';
@@ -15,10 +16,13 @@ export function ProtectedLayout() {
   const { t } = useI18n();
   const { user, onLogout } = useAuth();
   const [nodes, setNodes] = useState([]);
+  const [connected, setConnected] = useState(false);
+  const navigationRef = useRef(null);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [showCreateLXDModal, setShowCreateLXDModal] = useState(false);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useFocusTrap(navigationRef, mobileNavOpen);
   const [joinTokenData, setJoinTokenData] = useState(null);
   const [toasts, setToasts] = useState([]);
 
@@ -56,10 +60,11 @@ export function ProtectedLayout() {
       socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (Array.isArray(data)) setNodes(data);
+          if (Array.isArray(data)) { setNodes(data); setConnected(true); }
         } catch (e) {}
       };
       socket.onclose = () => {
+        setConnected(false);
         if (!closed) retryTimer = setTimeout(connect, 5000);
       };
       socket.onerror = () => socket && socket.close();
@@ -92,24 +97,24 @@ export function ProtectedLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
+    <div className="console-shell">
+      <a href="#main" className="console-skip">{t('console.skip')}</a>
       {/* Desktop Persistent Sidebar Navigation */}
-      <Sidebar nodes={nodes} className="hidden md:flex" />
+      <Sidebar className="hidden lg:flex" />
 
       {/* Mobile Off-Canvas Canvas Sidebar Drawer (Single Clean Edge-to-Edge Layer) */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex animate-fade-in">
+        <div className="console-drawer lg:hidden">
           {/* Backdrop Blur Overlay */}
           <div
             aria-hidden="true"
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+            className="console-scrim"
             onClick={() => setMobileNavOpen(false)}
           />
 
           {/* Sliding Canvas Drawer */}
-          <div className="relative w-72 max-w-[80vw] h-full bg-card shadow-2xl z-50 animate-slide-right flex flex-col border-r border-border overflow-hidden">
+          <div ref={navigationRef} role="dialog" aria-modal="true" aria-label={t('console.navigation')} className="console-drawer-panel">
             <Sidebar
-              nodes={nodes}
               onNavigate={() => setMobileNavOpen(false)}
               onClose={() => setMobileNavOpen(false)}
               isMobile
@@ -119,18 +124,19 @@ export function ProtectedLayout() {
       )}
 
       {/* Main Content Viewport */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="console-body">
         <TopHeader
           user={user}
-          nodesCount={nodes.length}
+          navigationOpen={mobileNavOpen}
           onLogout={onLogout}
           onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         />
 
-        <main id="main" className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main id="main" tabIndex={-1} className="console-main">
           <OutletContext.Provider
             value={{
               nodes,
+              connected,
               addToast,
               onOpenAddNode: handleOpenAddNode,
               onOpenCreateLXD: () => setShowCreateLXDModal(true)

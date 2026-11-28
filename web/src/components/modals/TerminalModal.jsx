@@ -98,7 +98,7 @@ const TerminalPane = memo(function TerminalPane({ name, nodeId }) {
 export function TerminalModal({ target, onClose }) {
   const targetNodeId = target?.node_id || target?.nodeId;
   return (
-    <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 console-modal-scrim flex items-center justify-center p-4">
       <Card className="max-w-4xl w-full h-[600px] flex flex-col shadow-2xl relative bg-[#090d16] border-border overflow-hidden">
         <div className="bg-background px-4 py-3 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-2">

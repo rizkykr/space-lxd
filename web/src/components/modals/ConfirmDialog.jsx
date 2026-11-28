@@ -42,7 +42,7 @@ export function ConfirmDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-label={title} onClick={(e)=>{ if(e.target===e.currentTarget) onClose?.(); }}>
+    <div className="fixed inset-0 z-50 console-modal-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-label={title} onClick={(e)=>{ if(e.target===e.currentTarget) onClose?.(); }}>
       <Card ref={dialogRef} className="max-w-md w-full p-6 space-y-5 shadow-2xl relative border-destructive/30 bg-card font-sans" tabIndex={-1}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="flex items-start gap-4">

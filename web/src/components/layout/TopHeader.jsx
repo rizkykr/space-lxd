@@ -8,9 +8,9 @@ import {
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
 
-export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav }) {
+export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const location = useLocation();
 
   const [versionInfo, setVersionInfo] = useState(null);
@@ -113,7 +113,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
   // Determine dynamic page title
   const getPageTitle = () => {
     const p = location.pathname;
-    if (p === '/') return t('nav.dashboard');
+    if (p === '/') return t('console.overviewNav');
     if (p === '/monitoring') return t('nav.monitoring');
     if (p === '/nodes') return t('nav.nodes');
     if (p.startsWith('/nodes/')) return t('nav.nodes');
@@ -127,19 +127,22 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
 
   return (
     <>
-      <header className="h-16 px-4 sm:px-6 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between sticky top-0 z-20">
+      <header className="console-topbar">
         {/* Left Side: Mobile Menu Button & Current Page Title */}
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onToggleMobileNav}
-            className="md:hidden p-2 rounded-lg border border-border text-foreground hover:bg-accent transition-colors shrink-0"
-            aria-label="Toggle navigation drawer"
+            className="console-toggle lg:hidden"
+            aria-label={t('console.navigation')}
+            aria-expanded={navigationOpen}
           >
             <Menu className="size-4" aria-hidden="true" />
           </button>
 
-          <div className="flex items-center gap-2 truncate">
+          <div className="console-breadcrumb truncate">
+            <span className="hidden sm:inline">Space LXD</span>
+            <span className="hidden sm:inline" aria-hidden="true">/</span>
             <span className="font-bold text-sm sm:text-base text-foreground tracking-tight truncate">
               {getPageTitle()}
             </span>
@@ -148,7 +151,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
           {versionInfo?.has_update && (
             <button
               onClick={() => setShowUpdateModal(true)}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-medium text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-full hover:bg-amber-500/20 transition-all animate-pulse truncate shrink-0 ml-2"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-medium text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-full hover:bg-amber-500/20 transition-all truncate shrink-0 ml-2"
             >
               <ArrowUpCircle className="size-3.5 shrink-0" />
               <span>{t('header.updateAvailable', { v: versionInfo.latest_commit })}</span>
@@ -161,7 +164,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
           {versionInfo?.has_update && (
             <button
               onClick={() => setShowUpdateModal(true)}
-              className="sm:hidden p-1.5 text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 transition-all animate-pulse"
+              className="sm:hidden p-1.5 text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 transition-all"
               title={t('header.updateAvailable', { v: versionInfo.latest_commit })}
             >
               <ArrowUpCircle className="size-4" />
@@ -174,7 +177,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
               type="button"
               onClick={() => setThemeDropdownOpen(prev => !prev)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-secondary/50 hover:bg-secondary text-foreground text-xs font-medium transition-colors"
-              title={t('theme.switch')}
+              title={t('theme.switch')} aria-label={t('theme.switch')} aria-expanded={themeDropdownOpen}
             >
               {theme === 'dark' ? (
                 <Moon className="size-3.5 text-primary" />
@@ -239,8 +242,9 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
           <div className="h-4 w-px bg-border mx-0.5 hidden sm:block"></div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-xs font-mono text-foreground font-bold hidden sm:inline">{user?.username || 'admin'}</span>
-            <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:text-destructive" onClick={onLogout} title={t('header.logout')}>
+            <span className="console-avatar" aria-hidden="true">{(user?.username || 'A').slice(0, 1).toUpperCase()}</span>
+            <span className="text-sm text-foreground font-semibold hidden sm:inline">{user?.username || 'admin'}</span>
+            <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:text-destructive" onClick={onLogout} aria-label={t('header.logout')} title={t('header.logout')}>
               <LogOut className="size-4" />
             </Button>
           </div>
@@ -250,7 +254,7 @@ export function TopHeader({ user, nodesCount = 0, onLogout, onToggleMobileNav })
       {/* Auto-Update Modal */}
       {showUpdateModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl p-6 max-w-lg w-full space-y-4 shadow-2xl relative animate-fade-in">
+          <div className="console-dialog bg-card border border-border rounded-xl p-6 max-w-lg w-full flex flex-col gap-4 relative">
             <button
               onClick={() => !updating && setShowUpdateModal(false)}
               disabled={updating}

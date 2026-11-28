@@ -1,16 +1,21 @@
-import React, { useState, useEffect, Fragment } from 'react';
+import React, { useState, useEffect, useRef, Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Card, Button, Badge, Input, Select } from '../ui/primitives';
+import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../ui/primitives';
 import {
   Sparkles, Check, X, Loader2, CheckCircle2, ArrowLeft, ArrowRight,
   Server, Cpu, HardDrive, Layers, Key, ShieldCheck, Box, Rocket, Settings2, Network, Gauge
 } from 'lucide-react';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 import { getImageVersions } from '../../utils/imageVersions';
 import { useI18n } from '../../i18n';
 
 export function CreateLXDModal({ nodes, onClose, addToast }) {
   const navigate = useNavigate();
+  const dialogRef = useRef(null);
+  const nameRef = useRef(null);
+  const [showNameError, setShowNameError] = useState(false);
+  useFocusTrap(dialogRef, true);
   const { t } = useI18n();
   const [step, setStep] = useState(1);
   const [distribution, setDistribution] = useState('ubuntu');
@@ -193,7 +198,11 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   };
 
   const handleNext = () => {
-    if (step === 1 && !form.name.trim()) return addToast('error', t('wizard.nameRequired'));
+    if (step === 1 && !form.name.trim()) {
+      setShowNameError(true);
+      nameRef.current?.focus();
+      return;
+    }
     if (step === 2 && !form.image.trim()) return addToast('error', t('wizard.imageRequired'));
     setStep(Math.min(6, step + 1));
   };
@@ -285,7 +294,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   }, [isDeploying, onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label={t('wizard.title')}>
+    <div ref={dialogRef} className="fixed inset-0 z-50 flex flex-col bg-background console-wizard" role="dialog" aria-modal="true" aria-label={t('wizard.title')}>
       {/* DEPLOYING OVERLAY */}
       {isDeploying && (
         <div className="absolute inset-0 z-40 bg-background/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 font-sans animate-fade-in">
@@ -380,9 +389,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
       ) : (
         <>
           {/* ── HEADER ─────────────────────────────────────────────────────────────── */}
-          <header className="shrink-0 h-16 border-b border-border bg-card/70 backdrop-blur px-4 sm:px-8 flex items-center justify-between">
+          <header className="console-wizard-header">
             <div className="flex items-center gap-3">
-              <div className="size-9 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shadow-xs">
+              <div className="console-mark">
                 <Sparkles className="size-5" />
               </div>
               <div>
@@ -397,7 +406,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
 
           {/* ── STEPPER ─────────────────────────────────────────────────────────────── */}
           <div className="shrink-0 border-b border-border bg-card/40 px-4 sm:px-8 py-3">
-            <div className="mx-auto w-full max-w-4xl flex items-center">
+            <div className="console-wizard-steps mx-auto w-full max-w-4xl flex items-center">
               {steps.map((s, idx) => (
                 <Fragment key={s.num}>
                   {idx > 0 && <div className={`mx-1 h-0.5 flex-1 rounded transition-colors ${s.num <= step ? 'bg-primary/50' : 'bg-border'}`} />}
@@ -405,6 +414,8 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                     onClick={() => goTo(s.num)}
                     disabled={isDeploying}
                     title={stepTitles[s.num]}
+                    aria-current={step === s.num ? 'step' : undefined}
+                    aria-label={stepTitles[s.num]}
                     className={`flex items-center gap-2 rounded-full px-3 py-1.5 transition-all ${
                       step === s.num
                         ? 'bg-primary/10 text-primary ring-1 ring-primary/30 font-semibold'
@@ -466,8 +477,15 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                   </div>
 
                   <div className="space-y-3">
-                    <SectionLabel icon={<Box className="size-4 text-primary" />}>{t('wizard.nodeName')}</SectionLabel>
+                    <label htmlFor="instance-name" className="flex items-center gap-2 font-semibold">
+                      <Box className="size-4 text-primary" aria-hidden="true" />
+                      {t('wizard.nodeName')}
+                    </label>
                     <Input
+                      ref={nameRef}
+                      id="instance-name"
+                      aria-invalid={showNameError && !form.name}
+                      aria-describedby={showNameError && !form.name ? 'instance-name-error' : undefined}
                       type="text"
                       placeholder={t('wizard.nodeNamePlaceholder')}
                       value={form.name}
@@ -476,6 +494,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                       required
                       autoFocus
                     />
+                    {showNameError && !form.name && <p id="instance-name-error" role="alert" className="text-sm text-destructive">{t('wizard.nameRequired')}</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground font-mono">
                       <span>{t('wizard.slug', { slug: form.name || 'web-container' })}</span>
                       <span>{t('wizard.nodeNameHint')}</span>
@@ -517,9 +536,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                   <div className="space-y-3">
                     <SectionLabel icon={<Rocket className="size-4 text-primary" />}>{t('wizard.os')}</SectionLabel>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label className="block space-y-2">
-                        <span>{t('wizard.distribution')}</span>
-                        <Select value={distribution} onChange={(event) => {
+                      <Field>
+                        <FieldLabel htmlFor="instance-distribution">{t('wizard.distribution')}</FieldLabel>
+                        <Select id="instance-distribution" value={distribution} onChange={(event) => {
                           const id = event.target.value;
                           const image = distributions.find(item => item.id === id)?.versions[0].alias ?? '';
                           setDistribution(id);
@@ -528,11 +547,11 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                           {distributions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                           <option value="custom">{t('wizard.osCustom')}</option>
                         </Select>
-                      </label>
+                      </Field>
                       {distribution !== 'custom' && (
-                        <label className="block space-y-2">
-                          <span>{t('wizard.osVersion')}</span>
-                          <Select value={selectedVersion?.alias ?? ''} onChange={(event) => {
+                        <Field>
+                          <FieldLabel htmlFor="instance-version">{t('wizard.osVersion')}</FieldLabel>
+                          <Select id="instance-version" value={selectedVersion?.alias ?? ''} onChange={(event) => {
                             const image = event.target.value;
                             setForm(prev => ({ ...prev, image }));
                           }}>
@@ -541,7 +560,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
                               <option key={item.alias} value={item.alias}>{versionLabel(item.version)}</option>
                             ))}
                           </Select>
-                        </label>
+                        </Field>
                       )}
                     </div>
                     {loadingCatalog && <p role="status" className="text-muted-foreground">{t('wizard.imageLoading')}</p>}
@@ -910,7 +929,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
           </div>
 
           {/* ── FOOTER ─────────────────────────────────────────────────────────────── */}
-          <footer className="shrink-0 border-t border-border bg-card/70 backdrop-blur px-4 sm:px-8 py-4 flex items-center justify-between gap-3">
+          <footer className="shrink-0 border-t border-border bg-card px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3">
             <Button variant="outline" onClick={() => (step > 1 ? setStep(step - 1) : onClose())} disabled={isDeploying}>
               <ArrowLeft className="size-4 mr-1.5" />
               {step > 1 ? t('wizard.back') : t('common.cancel')}
@@ -921,12 +940,12 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
             </div>
 
             {step < 6 ? (
-              <Button onClick={handleNext} disabled={isDeploying} size="lg">
+              <Button key="continue" type="button" onClick={handleNext} disabled={isDeploying}>
                 <span>{nextLabels[step]}</span>
                 <ArrowRight className="size-4 ml-1.5" />
               </Button>
             ) : (
-              <Button type="submit" form="create-lxd-form" size="lg" disabled={isDeploying} className="font-bold">
+              <Button key="deploy" type="submit" form="create-lxd-form" disabled={isDeploying} className="font-bold">
                 {isDeploying ? <Loader2 className="size-4 animate-spin mr-1.5" /> : <Rocket className="size-4 mr-1.5" />}
                 {isDeploying ? t('wizard.deployingBtn') : t('wizard.deploy')}
               </Button>

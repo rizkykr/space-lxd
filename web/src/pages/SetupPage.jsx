@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Input, Select, Badge } from '../components/ui/primitives';
+import { AuthLayout } from '../components/layout/AuthLayout';
 import { useI18n } from '../i18n';
 import { useTheme } from '../theme';
 import {
@@ -172,16 +173,13 @@ export function SetupPage({ onSetupComplete }) {
   ];
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4 sm:p-6">
-      <Card className="max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border-border">
+    <AuthLayout setup>
+      <Card className="console-setup">
         {/* Wizard Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/50 pb-5">
           <div className="flex items-center gap-3">
-            <div className="size-11 rounded-2xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xl shadow-xs shrink-0">
-              🪐
-            </div>
             <div>
-              <h1 className="text-lg font-bold text-foreground tracking-tight">
+              <h1 className="console-auth-title">
                 {t('setup.wizard.title')}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -703,7 +701,7 @@ export function SetupPage({ onSetupComplete }) {
           )}
         </div>
       </Card>
-    </div>
+    </AuthLayout>
   );
 }
 

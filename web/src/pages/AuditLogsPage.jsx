@@ -58,13 +58,13 @@ export function AuditLogsPage() {
   const rows = table.getRowModel().rows;
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+          <h1 className="console-page-title">
             {t('logs.title')}
           </h1>
-          <p className="text-xs text-muted-foreground mt-1">{t('logs.subtitle')}</p>
+          <p className="console-page-description">{t('logs.subtitle')}</p>
         </div>
 
         <Select
@@ -81,8 +81,8 @@ export function AuditLogsPage() {
       </div>
 
       <Card className="overflow-hidden font-mono text-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="console-table-scroll">
+          <table className="console-table">
             <thead>
               <tr className="border-b border-border text-[11px] text-muted-foreground uppercase tracking-wider bg-background">
                 {table.getHeaderGroups()[0].headers.map(header => (

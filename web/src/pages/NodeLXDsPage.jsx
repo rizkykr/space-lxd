@@ -208,7 +208,7 @@ export function NodeLXDsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       {/* Header & Breadcrumb */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -240,7 +240,7 @@ export function NodeLXDsPage() {
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
+                <h1 className="console-page-title flex items-center gap-2">
                   <span className={`size-2.5 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                   <span>{targetNode?.name || nodeId}</span>
                 </h1>
@@ -375,8 +375,8 @@ export function NodeLXDsPage() {
         </Card>
 
         <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="console-table-scroll">
+            <table className="console-table">
               <thead>
                 <tr className="border-b border-border text-[11px] font-mono text-muted-foreground uppercase tracking-wider bg-background">
                   <th className="py-3.5 px-4">{t('node.containerName')}</th>

@@ -53,12 +53,12 @@ export function SSHKeysAndTemplatesPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="console-page">
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+        <h1 className="console-page-title">
           {t('keys.title')}
         </h1>
-        <p className="text-xs text-muted-foreground mt-1">{t('keys.subtitle')}</p>
+        <p className="console-page-description">{t('keys.subtitle')}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
