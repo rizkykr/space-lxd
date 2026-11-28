@@ -3,14 +3,14 @@
 # Space LXD Dashboard - Production Installation & Deployment Script
 # 🚀 Automated One-Line Setup for LXD Control Plane & Worker Nodes
 # ==============================================================================
-set -uo pipefail  # Don't use -eu here to avoid unbound variable exit
+# Note: no apostrophes allowed in comments on this line (bash parses quotes in comments)
+set -euo pipefail
 
 COLOR_RESET="\033[0m"
 COLOR_GREEN="\033[1;32m"
 COLOR_CYAN="\033[1;36m"
 COLOR_YELLOW="\033[1;33m"
 COLOR_RED="\033[1;31m"
-COLOR_BOLD="\033[1m"
 
 # FIX 1: Use ${0} instead of BASH_SOURCE[0] for curl|bash compatibility
 # When script is piped from curl, BASH_SOURCE[0] is unset; use ${0} with fallback
@@ -51,6 +51,16 @@ detect_os() {
   fi
 }
 
+# Snap installs its CLI under /snap/bin, which is often missing from a root shell PATH
+refresh_snap_path() {
+  if [ -d /snap/bin ]; then
+    export PATH="/snap/bin:${PATH}"
+    grep -q '/snap/bin' /etc/profile.d/snap.sh 2>/dev/null || \
+      echo 'export PATH="/snap/bin:${PATH}"' > /etc/profile.d/snap.sh
+    chmod +x /etc/profile.d/snap.sh 2>/dev/null || true
+  fi
+}
+
 # FIX 2: LXD installation - try multiple methods in order
 # 1. snap (preferred if available)
 # 2. dnf/yum (distro packages)
@@ -70,11 +80,13 @@ install_lxd() {
     info "Installing LXD via snap..."
     if snap install lxd 2>/dev/null; then
       success "LXD installed via snap!"
+      refresh_snap_path
       return 0
     else
       warn "snap install failed, trying --classic..."
       if snap install lxd --classic 2>/dev/null; then
         success "LXD installed via snap (classic)!"
+        refresh_snap_path
         return 0
       fi
     fi
@@ -101,15 +113,18 @@ install_lxd() {
   # Method 4: apt-get (Ubuntu/Debian) - with PPA label change handling
   if command -v apt-get >/dev/null 2>&1; then
     info "Installing LXD via apt-get..."
-    # Handle PPA label change: detect if label changed, then use --allow-releaseinfo-change
-    if apt-get update 2>&1 | grep -qi "changed its 'Label"'; then
-      info "PPA label change detected, using --allow-releaseinfo-change..."
-      apt-get update --allow-releaseinfo-change 2>/dev/null
-    else
-      apt-get update 2>/dev/null
+    # lxd lives in the universe repo on Ubuntu, enable it first
+    if command -v add-apt-repository >/dev/null 2>&1; then
+      add-apt-repository -y universe >/dev/null 2>&1 || true
+    fi
+    # --allow-releaseinfo-change accepts PPA label changes (e.g. ondrej/php)
+    apt-get update --allow-releaseinfo-change 2>/dev/null || apt-get update 2>/dev/null || true
+    if apt-get install -y lxd lvm2 2>/dev/null; then
+      success "LXD installed via apt-get!"
+      return 0
     fi
     if apt-get install -y lxc lvm2 2>/dev/null; then
-      success "LXD installed via apt-get!"
+      success "LXD client installed via apt-get!"
       return 0
     fi
   fi
@@ -216,7 +231,9 @@ configure_lxd() {
 
 check_lxd() {
   info "Checking LXD daemon installation..."
-  install_lxd
+  if ! install_lxd; then
+    error "Gagal menginstall LXD. Install manual: snap install lxd | atau tambahkan repo LXD untuk distro Anda."
+  fi
   configure_lxd
   LXD_SOCKET="$(detect_lxd_socket)"
   success "LXD siap dengan socket: ${LXD_SOCKET}"
@@ -232,13 +249,15 @@ install_node_lts() {
   if command -v apt-get >/dev/null 2>&1; then
     curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - || true
     apt-get install -y nodejs || true
-    success "Node.js LTS berhasil terpasang: $(node -v 2>/dev/null || echo 'OK')"
   elif command -v dnf >/dev/null 2>&1; then
     dnf install -y nodejs || true
-    success "Node.js terpasang: $(node -v 2>/dev/null || echo 'OK')"
   elif command -v yum >/dev/null 2>&1; then
     yum install -y nodejs || true
-    success "Node.js terpasang: $(node -v 2>/dev/null || echo 'OK')"
+  fi
+  if command -v node >/dev/null 2>&1; then
+    success "Node.js berhasil terpasang: $(node -v)"
+  else
+    warn "Node.js gagal terpasang. Pasang manual: https://nodejs.org/en/download"
   fi
 }
 
@@ -255,7 +274,7 @@ install_golang_latest() {
   GO_URL="https://go.dev/dl/go1.27.4.linux-${ARCH}.tar.gz"
   GO_TAR="/tmp/go1.27.4.linux-${ARCH}.tar.gz"
 
-  info "Mendownload Go ke /tmp/${GO_TAR}..."
+  info "Mendownload Go ke ${GO_TAR}..."
   if ! curl -fsSL "${GO_URL}" -o "${GO_TAR}"; then
     # Fallback to slightly older version
     GO_URL="https://go.dev/dl/go1.22.linux-${ARCH}.tar.gz"
@@ -265,11 +284,16 @@ install_golang_latest() {
   fi
 
   info "Mengekstraksi Go ke /usr/local..."
+  # Extract to a temp dir first so a failed extract cannot destroy an existing Go
+  GO_TMP="$(mktemp -d)"
+  tar -C "${GO_TMP}" -xzf "${GO_TAR}"
   rm -rf /usr/local/go
-  tar -C /usr/local -xzf "${GO_TAR}"
+  mv "${GO_TMP}/go" /usr/local/go
+  rm -rf "${GO_TMP}"
   export PATH="/usr/local/go/bin:${PATH}"
 
-  # Add to PATH permanently
+  # Add to PATH permanently (single quotes keep ${PATH} literal in the file)
+  # shellcheck disable=SC2016
   echo 'export PATH="/usr/local/go/bin:${PATH}"' > /etc/profile.d/go.sh
   chmod +x /etc/profile.d/go.sh
 
@@ -343,7 +367,9 @@ EOF
   chmod 600 /etc/lxd-manager/service-user.env
 
   success "Konfigurasi service user tersimpan di /etc/lxd-manager/service-user.env"
-  info "  📌 SSH Public Key: $(cat ${PUBKEY_FILE})"
+  if [ -f "${PUBKEY_FILE}" ]; then
+    info "  📌 SSH Public Key: $(cat "${PUBKEY_FILE}")"
+  fi
 }
 
 # Main execution
