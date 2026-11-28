@@ -48,10 +48,10 @@ export function ProfilePage() {
         <p className="console-page-description">{t('profile.subtitle')}</p>
       </div>
 
-      <div className="workspace-layout">
+      <div className="workspace-layout refine-profile">
         <section className="workspace-content">
           <Card className="workspace-panel">
-            <form onSubmit={handleChangePassword} className="flex flex-col gap-4">
+            <form onSubmit={handleChangePassword} className="flex max-w-xl flex-col gap-4">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <Key className="size-4 text-primary" />
                 <span>{t('profile.changePassword')}</span>
@@ -107,7 +107,7 @@ export function ProfilePage() {
           </Card>
         </section>
         <aside className="workspace-aside">
-          <Card className="workspace-panel">
+          <Card className="workspace-panel refine-profile-account">
             <div className="workspace-account">
               <span className="console-avatar" aria-hidden="true">{(user?.username || 'A')[0].toUpperCase()}</span>
               <div><h2>{user?.username || 'admin'}</h2><p>{t('profile.role')}</p></div>

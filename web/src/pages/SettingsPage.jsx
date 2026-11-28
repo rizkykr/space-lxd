@@ -128,7 +128,7 @@ export function SettingsPage() {
         ['language', t('settings.languageTitle'), Languages],
         ['theme', t('theme.title'), Palette],
       ]} />
-      <div className="workspace-settings">
+      <div className="workspace-settings refine-settings">
         <div className={activeTab === 'system' ? 'workspace-layout' : 'workspace-content'}>
           {/* TAB 1: MASTER PUBLIC ENDPOINT & DOMAIN CHECKER */}
           {activeTab === 'system' && (<>
@@ -210,8 +210,9 @@ export function SettingsPage() {
 
               <form onSubmit={handleSaveSettings} className="space-y-5 text-xs font-sans">
                 <div className="space-y-1.5 max-w-md">
-                  <label className="block text-foreground font-semibold">{t('settings.timezoneLabel')}</label>
+                  <label htmlFor="settings-timezone" className="block text-foreground font-semibold">{t('settings.timezoneLabel')}</label>
                   <Select
+                    id="settings-timezone"
                     value={settings.global_timezone}
                     onChange={e => setSettings({ ...settings, global_timezone: e.target.value })}
                   >

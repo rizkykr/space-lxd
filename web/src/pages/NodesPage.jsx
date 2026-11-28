@@ -2,13 +2,18 @@ import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
-import { Plus, Layers, Server, Edit2, Check, X, Loader2 } from 'lucide-react';
+import { Plus, Layers, Server, LayoutGrid, List, Search, Edit2, Check, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function NodesPage() {
   const { nodes, addToast, onOpenAddNode } = useOutletContext();
   const navigate = useNavigate();
   const { t } = useI18n();
+
+  const [view, setView] = useState(() => localStorage.getItem('space-lxd-node-view') === 'grid' ? 'grid' : 'list');
+  const [query, setQuery] = useState('');
+  const searchTerm = query.trim().toLowerCase();
+  const filteredNodes = nodes.filter(node => [node.name, node.ip, node.custom_ip_domain].some(value => value?.toLowerCase().includes(searchTerm)));
 
   const [editingNodeId, setEditingNodeId] = useState(null);
   const [editingName, setEditingName] = useState('');
@@ -56,8 +61,22 @@ export function NodesPage() {
         </Button>
       </div>
 
-      <div className="workspace-node-list">
-        {nodes.map(node => {
+      <Card className="refine-toolbar">
+        <div className="console-search"><Search aria-hidden="true" /><Input type="search" value={query}
+          onChange={event => setQuery(event.target.value)} aria-label={t('console.searchNodes')} placeholder={t('console.searchNodes')} /></div>
+        <div className="refine-toggle" role="group" aria-label={t('console.nodeView')}>
+          {[['list', List], ['grid', LayoutGrid]].map(([mode, Icon]) => (
+            <Button key={mode} type="button" variant="ghost" aria-pressed={view === mode} onClick={() => {
+              setView(mode);
+              localStorage.setItem('space-lxd-node-view', mode);
+            }}><Icon data-icon="inline-start" aria-hidden="true" />{t(`console.view.${mode}`)}</Button>
+          ))}
+        </div>
+      </Card>
+
+      {filteredNodes.length === 0 && <Card className="workspace-panel">{t(searchTerm ? 'console.noNodesMatch' : 'console.noNodes')}</Card>}
+      <div className="workspace-node-list" data-view={view}>
+        {filteredNodes.map(node => {
           const lxdsCount = (node.instances || []).length;
           const isEditing = editingNodeId === node.id;
           const isLoading = loadingNodeId === node.id;
@@ -76,7 +95,8 @@ export function NodesPage() {
                         type="text"
                         value={editingName}
                         onChange={(e) => setEditingName(e.target.value)}
-                        className="h-7 text-xs font-bold w-36"
+                        className="min-w-0 flex-1"
+                        aria-label={t('nodes.renameNode')}
                         autoFocus
                       />
                       <Button size="icon" className="size-7" aria-label="Save name" onClick={(e) => handleRenameNode(node.id, e)} disabled={isLoading}>
@@ -106,7 +126,7 @@ export function NodesPage() {
                         </Button>
                       </div>
                       <p className="text-xs font-mono text-muted-foreground mt-1 break-all">
-                        IP: {node.custom_ip_domain ? <span className="text-emerald-400 font-bold" title={t('nodes.customDomainActive')}>{node.custom_ip_domain} ({node.ip})</span> : (node.ip || '—')}
+                        IP: {node.custom_ip_domain ? <span className="text-primary font-semibold" title={t('nodes.customDomainActive')}>{node.custom_ip_domain} ({node.ip})</span> : (node.ip || '—')}
                       </p>
                     </div>
                   )}
@@ -117,7 +137,7 @@ export function NodesPage() {
               <div className="workspace-node-specs">
                 <div className="flex justify-between"><span>{t('nodes.osDistro')}:</span><span className="font-bold">{node.os_name || '—'}</span></div>
                 <div className="flex justify-between"><span>{t('nodes.uptime')}:</span><span className="text-muted-foreground">{node.uptime || '0m'}</span></div>
-                <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount} containers</span></div>
+                <div className="flex justify-between"><span>{t('nodes.lxdsActive')}:</span><span className="text-primary font-bold">{lxdsCount}</span></div>
               </div>
 
               <Button variant="outline" className="workspace-node-action" onClick={(e) => { e.stopPropagation(); navigate({ to: `/nodes/${node.id}` }); }}>

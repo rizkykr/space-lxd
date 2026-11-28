@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Card, Badge, Select } from '../components/ui/primitives';
+import { Card, Badge, Select, Table } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
 
 export function AuditLogsPage() {
@@ -41,26 +41,24 @@ export function AuditLogsPage() {
         </Select>
       </div>
 
-      <section aria-label={t('logs.title')} className="workspace-stack">
-        {visibleLogs.length === 0 ? <Card className="workspace-panel">{t('logs.empty')}</Card> : (
-          <ol className="workspace-events">
-            {visibleLogs.map(({ id, action, target, detail, created_at }) => {
-              return (
-                <li key={id} className="workspace-event">
-                  <div className="workspace-event-meta">
-                    <time dateTime={created_at}>{created_at ? new Date(created_at).toLocaleString() : '—'}</time>
-                    <span>#{id}</span>
-                  </div>
-                  <Card className="workspace-event-content">
-                    <div><h2>{target || '—'}</h2><Badge variant="secondary">{action}</Badge></div>
-                    {detail && <p>{detail}</p>}
-                  </Card>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
+      <Card className="refine-audit">
+        <Table aria-label={t('logs.title')}>
+          <thead><tr>
+            {['timestamp', 'action', 'target', 'detail'].map(key => <th scope="col" key={key}>{t(`logs.${key}`)}</th>)}
+          </tr></thead>
+          <tbody>
+            {visibleLogs.map(({ id, action, target, detail, created_at }) => (
+              <tr key={id}>
+                <td><time dateTime={created_at}>{created_at ? new Date(created_at).toLocaleString() : '—'}</time></td>
+                <td><Badge variant="secondary">{action}</Badge></td>
+                <th scope="row">{target || '—'}</th>
+                <td className="refine-audit-detail">{detail || '—'}</td>
+              </tr>
+            ))}
+            {visibleLogs.length === 0 && <tr><td colSpan={4}>{t('logs.empty')}</td></tr>}
+          </tbody>
+        </Table>
+      </Card>
     </div>
   );
 }

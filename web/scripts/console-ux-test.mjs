@@ -25,6 +25,7 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
       localStorage.setItem('lxd_user', JSON.stringify({ username: 'admin' }));
     }
   }, { auth, theme });
+  await page.routeWebSocket('**/ws/**', () => {});
   await page.routeWebSocket('**/ws/dashboard**', socket => socket.send(JSON.stringify(sample)));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -113,6 +114,17 @@ try {
   }
 
   for (const page of [desktop, mobile]) {
+    await page.goto(base + '/nodes');
+    const layout = page.getByRole('group', { name: 'Node display' });
+    await layout.getByRole('button', { name: 'Grid' }).click();
+    await page.locator('.workspace-node-list[data-view=grid]').waitFor();
+    await page.getByRole('searchbox', { name: 'Search nodes' }).fill('Boreal');
+    assert.equal(await page.locator('.workspace-node').count(), 1);
+    await page.reload();
+    await layout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+    await layout.getByRole('button', { name: 'List' }).click();
+    await assertFits(page, 'node list view');
+
     await page.goto(base + '/nodes/local-master');
     await page.getByRole('heading', { name: 'Node details' }).waitFor();
     assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
@@ -122,6 +134,9 @@ try {
     await page.getByRole('button', { name: 'Hardware & Benchmark' }).click();
     await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
     await assertFits(page, 'node hardware');
+    await page.getByRole('button', { name: 'Host Terminal', exact: true }).click();
+    await page.getByRole('heading', { name: 'Host Terminal' }).waitFor();
+    await assertFits(page, 'host terminal');
 
     await page.goto(base + '/nodes/worker-1');
     await page.getByRole('heading', { name: 'Boreal' }).waitFor();
@@ -150,9 +165,9 @@ try {
     await assertFits(page, 'template catalog');
 
     await page.goto(base + '/logs');
-    await page.getByRole('heading', { name: 'web-prod' }).waitFor();
+    await page.getByRole('table').getByRole('rowheader', { name: 'web-prod' }).waitFor();
     await page.getByLabel('Action Event').selectOption('LAUNCH_LXD');
-    await assertFits(page, 'audit timeline');
+    await assertFits(page, 'audit table');
 
     await page.goto(base + '/monitoring');
     await page.getByRole('button', { name: 'Show Containers (2)' }).click();

@@ -272,7 +272,7 @@ export function LXDDetailPage() {
   return (
     <div className="console-page">
       {/* Breadcrumb Navigation Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="refine-entity-header">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
             <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
@@ -626,13 +626,10 @@ export function LXDDetailPage() {
           {/* Tab 4: Terminal Shell Console (Persisted in DOM for continuous PTY session) */}
           <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>
             <Card className="workspace-terminal overflow-hidden flex flex-col border-border">
-              <div className="bg-background px-4 py-3 border-b border-border flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Terminal className="size-4 text-primary" />
-                  <span className="font-mono text-xs text-foreground font-bold">{lxdName}</span>
-                  <span className="text-[10px] font-mono text-muted-foreground">({targetNode?.name || nodeId})</span>
-                </div>
-              </div>
+              <header className="refine-terminal-header">
+                <Terminal aria-hidden="true" />
+                <div><h2>{t('detail.tabTerminal')}</h2><p>{lxdName} · {targetNode?.name || nodeId}</p></div>
+              </header>
               {terminalOpened && <EmbeddedTerminal key={`${nodeId}/${lxdName}`} name={lxdName} nodeId={nodeId} />}
             </Card>
           </div>

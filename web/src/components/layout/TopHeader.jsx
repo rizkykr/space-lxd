@@ -8,7 +8,7 @@ import {
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
 
-export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
+export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
@@ -160,7 +160,11 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
         </div>
 
         {/* Right Side: Theme Dropdown, Refresh, User & Logout */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="refine-topbar-tools">
+          <span className="refine-connection" data-connected={connected} title={t(connected ? 'console.connected' : 'console.disconnected')}>
+            <span aria-hidden="true" />
+            <span>{t(connected ? 'console.connected' : 'console.disconnected')}</span>
+          </span>
           {versionInfo?.has_update && (
             <button
               onClick={() => setShowUpdateModal(true)}
@@ -239,9 +243,9 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
             )}
           </div>
 
-          <div className="h-4 w-px bg-border mx-0.5 hidden sm:block"></div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+
+          <div className="refine-account-tools">
             <span className="console-avatar" aria-hidden="true">{(user?.username || 'A').slice(0, 1).toUpperCase()}</span>
             <span className="text-sm text-foreground font-semibold hidden sm:inline">{user?.username || 'admin'}</span>
             <Button variant="ghost" size="icon" className="size-8 rounded-lg text-muted-foreground hover:text-destructive" onClick={onLogout} aria-label={t('header.logout')} title={t('header.logout')}>

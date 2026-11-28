@@ -128,6 +128,7 @@ export function ProtectedLayout() {
         <TopHeader
           user={user}
           navigationOpen={mobileNavOpen}
+          connected={connected}
           onLogout={onLogout}
           onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         />

@@ -216,7 +216,7 @@ export function NodeLXDsPage() {
   return (
     <div className="console-page">
       {/* Header & Breadcrumb */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="refine-entity-header">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
             <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
@@ -268,10 +268,6 @@ export function NodeLXDsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => selectSection('terminal')}>
-            <Server className="size-4 mr-1.5" />
-            <span>{t('node.hostTerminal')}</span>
-          </Button>
           <Button size="sm" onClick={() => onOpenCreateLXD(nodeId)}>
             <Plus className="size-4 mr-1.5" />
             <span>{t('node.createLxd')}</span>
@@ -411,27 +407,10 @@ export function NodeLXDsPage() {
           {/* Tab: Host Terminal */}
           <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>
             <Card className="workspace-terminal overflow-hidden flex flex-col border-border">
-              <div className="bg-background px-4 py-3 border-b border-border flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex gap-1.5">
-                    <span className="size-3 rounded-full bg-red-500/70"></span>
-                    <span className="size-3 rounded-full bg-yellow-500/70"></span>
-                    <span className="size-3 rounded-full bg-emerald-500/70"></span>
-                  </div>
-                  <Server className="size-4 text-amber-400 ml-1" />
-                  <span className="font-mono text-xs text-foreground font-bold">
-                    {targetNode?.name || nodeId}
-                  </span>
-                  <span className="text-[10px] font-mono text-muted-foreground">
-                    ({targetNode?.ip || 'localhost'}) — Host Shell
-                  </span>
-                  {targetNode?.is_master && (
-                    <span className="text-[10px] font-mono text-amber-400 bg-amber-400/10 border border-amber-400/20 px-1.5 py-0.5 rounded">
-                      {t('common.master')}
-                    </span>
-                  )}
-                </div>
-              </div>
+              <header className="refine-terminal-header">
+                <Terminal aria-hidden="true" />
+                <div><h2>{t('node.hostTerminal')}</h2><p>{targetNode?.name || nodeId} · {targetNode?.ip || '—'}</p></div>
+              </header>
               {terminalOpened && <NodeHostTerminal key={nodeId} nodeId={nodeId} nodeName={targetNode?.name} />}
             </Card>
           </div>

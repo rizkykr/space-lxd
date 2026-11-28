@@ -94,17 +94,17 @@ export function MonitoringPage() {
           const nodeLXDs = node.instances || [];
 
           return (
-            <Card key={node.id} className="workspace-monitor">
-              <div className="workspace-monitor-identity">
-              <div className="workspace-stack">
+            <Card key={node.id} className="workspace-monitor refine-monitor">
+              <div className="workspace-monitor-identity refine-monitor-header">
+              <div className="refine-monitor-toolbar">
                 <div>
                   <div className="flex items-center gap-3">
-                    <span className={`size-3 rounded-full ${node.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
+                    <span className={`size-2 rounded-full ${node.status === 'online' ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
                     <h2 className="text-lg font-bold text-foreground tracking-tight">{node.name}</h2>
                     {node.is_master ? <Badge variant="info">{t('node.masterNode')}</Badge> : <Badge variant="secondary">{t('node.workerNode')}</Badge>}
                   </div>
                   <p className="text-xs font-mono text-muted-foreground mt-1">
-                    IP Address: {node.ip || '—'} | OS: {node.os_name || '—'} | Active LXDs: {nodeLXDs.length} containers
+                    {node.ip || '—'}{node.os_name ? ` · ${node.os_name}` : ''}
                   </p>
                 </div>
 
