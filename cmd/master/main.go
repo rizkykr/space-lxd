@@ -1984,7 +1984,12 @@ func (s *Server) handleSystemVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
+	repoPath := s.getRepoPath()
+	if fileExists(filepath.Join(repoPath, ".space-lxd-managed")) {
+		s.handleManagedSystemUpdate(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -2003,7 +2008,7 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	err := updater.ApplyUpdate(s.getRepoPath(), logFn)
+	err := updater.ApplyUpdate(repoPath, logFn)
 	if err != nil {
 		logFn("❌ Update error: " + err.Error())
 	} else {
@@ -2014,6 +2019,7 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 
 		logFn("📢 Menyiarkan (broadcasting) instruksi update otomatis ke seluruh Worker Node Joiner di kluster...")
 		s.hub.ClusterBroadcastUpdate()
+		logFn("SPACE_LXD_UPDATE_COMPLETE")
 	}
 }
 

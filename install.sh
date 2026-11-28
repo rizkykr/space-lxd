@@ -702,16 +702,33 @@ EOF
   success "Service account configuration saved to /etc/lxd-manager/service-user.env"
 }
 
+enable_dashboard_update() (
+  command -v visudo >/dev/null && [ -x /usr/bin/sudo ] && [ -x /usr/bin/systemctl ] ||
+    error "Dashboard updates require sudo, visudo, and systemctl."
+  rule="$(mktemp /etc/sudoers.d/.space-lxd-update.XXXXXX)"
+  trap 'rm -f -- "$rule"' EXIT
+  printf '%s ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block space-lxd-update.service\n' "$SPACE_USER" > "$rule"
+  chmod 0440 "$rule"
+  visudo -cf "$rule" || error "Dashboard update sudo rule did not validate."
+
+  install -m 0644 "$APP_DIR/scripts/dashboard-update.service" /etc/systemd/system/space-lxd-update.service
+  systemctl daemon-reload
+  mv -T -- "$rule" /etc/sudoers.d/space-lxd-update
+  success "Dashboard updates enabled. Logs: journalctl -u space-lxd-update.service"
+)
+
 # Main execution
 main() {
   verbose=0
-  case "${1:-}" in
-    "") ;;
-    --verbose) verbose=1 ;;
-    --help|-h) printf 'Usage: sudo bash install.sh [--verbose]\n'; return ;;
-    *) error "Unknown option: $1. Run with --help." ;;
-  esac
-  [ "$#" -le 1 ] || error "Use one option: --verbose or --help."
+  dashboard_updates=0
+  for option in "$@"; do
+    case "$option" in
+      --verbose) verbose=1 ;;
+      --enable-dashboard-updates) dashboard_updates=1 ;;
+      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--enable-dashboard-updates]\n'; return ;;
+      *) error "Unknown option: $option. Run with --help." ;;
+    esac
+  done
 
   printf 'Space LXD Dashboard\n'
   step 1 "Check the host and prepare the service account"
@@ -731,6 +748,7 @@ main() {
 
   step 3 "Fetch and build the application"
   deploy_master
+  if [ "$dashboard_updates" -eq 1 ]; then enable_dashboard_update; fi
 }
 
 main "$@"

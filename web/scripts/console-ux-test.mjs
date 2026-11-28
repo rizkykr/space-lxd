@@ -213,6 +213,23 @@ try {
   await mobile.getByRole('button', { name: 'Account menu' }).click();
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
   await mobile.waitForURL('**/login');
+  const update = await makePage({ width: 1440, height: 900 });
+  await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0' } }));
+  let statusChecks = 0;
+  await update.route('**/api/system/update', route => {
+    if (route.request().method() === 'POST') return route.fulfill({ status: 202, json: { id: 'previous', state: 'failed' } });
+    statusChecks += 1;
+    if (statusChecks === 1) return route.fulfill({ json: { id: 'previous', state: 'failed' } });
+    if (statusChecks === 2) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { id: 'current', state: 'succeeded' } });
+  });
+  await update.goto(base);
+  await update.getByRole('banner').getByRole('button', { name: 'Update Available (abcdef0)' }).click();
+  await update.getByRole('button', { name: 'Update Now' }).click();
+  await update.getByRole('button', { name: 'Reloading...' }).waitFor();
+  assert.equal(statusChecks, 3);
+  await update.close();
+
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');
   await login.locator('#login-password').waitFor();

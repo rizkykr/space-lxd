@@ -1,0 +1,13 @@
+[Unit]
+Description=Space LXD dashboard-triggered update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=space-lxd-update
+StateDirectoryMode=0755
+TimeoutStartSec=15min
+ExecStartPre=/bin/bash /opt/space-lxd/scripts/dashboard-update.sh running
+ExecStart=/usr/local/bin/space-lxd update -y
+ExecStopPost=/bin/bash -c 'if [ "$$SERVICE_RESULT" = success ]; then result=succeeded; else result=failed; fi; exec /bin/bash /opt/space-lxd/scripts/dashboard-update.sh "$$result"'

@@ -13,7 +13,7 @@ import {
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
 
-export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleMobileNav }) {
+export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const location = useLocation();
@@ -51,49 +51,53 @@ export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleM
 
     try {
       const res = await fetch('/api/system/update', { method: 'POST' });
-      if (!res.body) {
-        setUpdateLogs((prev) => [...prev, `❌ ${t('header.failedStream')}`]);
-        setUpdating(false);
-        return;
-      }
+      if (!res.ok) throw new Error((await res.text()).trim() || t('header.failedStream'));
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let hasError = false;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed) {
-            if (trimmed.startsWith('❌') || trimmed.includes('Error:') || trimmed.includes('failed:')) {
-              hasError = true;
-            }
-            setUpdateLogs((prev) => [...prev, trimmed]);
+      if (res.status === 202) {
+        const previous = await res.json();
+        setUpdateLogs(prev => [...prev, t('header.updateQueued')]);
+        const deadline = Date.now() + 16 * 60_000;
+        let complete = false;
+        while (Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          // The API is briefly unavailable while the updater restarts the master.
+          const statusResponse = await fetch('/api/system/update', { cache: 'no-store' }).catch(() => null);
+          if (statusResponse?.status === 401 || statusResponse?.status === 403) throw new Error(t('header.updateSession'));
+          if (!statusResponse?.ok) continue;
+          const status = await statusResponse.json().catch(() => null);
+          if (!status?.id || status.id === previous.id) continue;
+          if (status.state === 'failed') throw new Error(t('header.updateServiceFailed'));
+          if (status.state === 'succeeded') {
+            complete = true;
+            break;
           }
         }
-      }
-      if (buffer.trim()) {
-        const trimmed = buffer.trim();
-        if (trimmed.startsWith('❌') || trimmed.includes('Error:') || trimmed.includes('failed:')) {
-          hasError = true;
+        if (!complete) throw new Error(t('header.updateStatusTimeout'));
+      } else {
+        if (!res.body) throw new Error(t('header.failedStream'));
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let complete = false;
+        const appendLines = (lines) => {
+          const messages = lines.map(line => line.trim()).filter(Boolean);
+          if (messages.includes('SPACE_LXD_UPDATE_COMPLETE')) complete = true;
+          setUpdateLogs(prev => [...prev, ...messages.filter(line => line !== 'SPACE_LXD_UPDATE_COMPLETE')]);
+        };
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          appendLines(lines);
         }
-        setUpdateLogs((prev) => [...prev, trimmed]);
+        appendLines([buffer + decoder.decode()]);
+        if (!complete) throw new Error(t('header.updateUnconfirmed'));
       }
 
-      if (!hasError) {
-        setUpdateSuccess(true);
-        setTimeout(() => {
-          window.location.href = window.location.pathname + '?_t=' + Date.now();
-        }, 3500);
-      } else {
-        setUpdateSuccess(false);
-      }
+      setUpdateSuccess(true);
+      setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
       setUpdateLogs((prev) => [...prev, `❌ Error: ${e.message}`]);
       setUpdateSuccess(false);
@@ -153,10 +157,6 @@ export function TopHeader({ user, navigationOpen, connected, onLogout, onToggleM
 
         {/* Right Side: Theme Dropdown, Refresh, User & Logout */}
         <div className="refine-topbar-tools">
-          <span className="refine-connection" data-connected={connected} title={t(connected ? 'console.connected' : 'console.disconnected')}>
-            <span aria-hidden="true" />
-            <span>{t(connected ? 'console.connected' : 'console.disconnected')}</span>
-          </span>
           {versionInfo?.has_update && (
             <button
               onClick={() => setShowUpdateModal(true)}

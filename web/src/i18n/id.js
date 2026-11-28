@@ -74,6 +74,11 @@ export const id = {
   'header.updateNow': 'Update Sekarang',
   'header.updating': 'Mengupdate Sistem...',
   'header.reloading': 'Memuat Ulang...',
+  'header.updateQueued': 'Update masuk antrean. Menunggu master restart dan memverifikasi instalasi.',
+  'header.updateSession': 'Masuk kembali untuk memeriksa status update.',
+  'header.updateServiceFailed': 'Update gagal. Cek journalctl -u space-lxd-update.service di host.',
+  'header.updateStatusTimeout': 'Konfirmasi update melewati batas waktu. Cek journalctl -u space-lxd-update.service di host.',
+  'header.updateUnconfirmed': 'Server belum mengonfirmasi bahwa update selesai.',
   'header.commence': 'Memulai Auto-Update Space LXD dari GitHub...',
   'header.failedStream': 'Gagal menerima stream dari server.',
 

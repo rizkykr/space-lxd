@@ -74,6 +74,11 @@ export const en = {
   'header.updateNow': 'Update Now',
   'header.updating': 'Updating System...',
   'header.reloading': 'Reloading...',
+  'header.updateQueued': 'Update queued. Waiting for the master to restart and verify the installation.',
+  'header.updateSession': 'Sign in again to check update status.',
+  'header.updateServiceFailed': 'The host updater failed. Check journalctl -u space-lxd-update.service on the host.',
+  'header.updateStatusTimeout': 'Update confirmation timed out. Check journalctl -u space-lxd-update.service on the host.',
+  'header.updateUnconfirmed': 'The server did not confirm that the update completed.',
   'header.commence': 'Commencing Space LXD Auto-Update from GitHub...',
   'header.failedStream': 'Failed to receive stream from server.',
 

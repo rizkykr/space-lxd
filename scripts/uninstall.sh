@@ -196,6 +196,7 @@ local_uninstall() {
   systemctl stop lxd-manager-agent 2>/dev/null || true
   systemctl disable lxd-manager-agent 2>/dev/null || true
 
+  rm -f /etc/sudoers.d/space-lxd-update /etc/systemd/system/space-lxd-update.service
   rm -f /etc/systemd/system/lxd-manager-master.service
   rm -f /etc/systemd/system/lxd-manager-agent.service
   systemctl daemon-reload
