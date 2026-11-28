@@ -168,7 +168,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
             name: form.name,
             node_id: form.node_id,
             node_name: targetNodeName,
-            image: imageLabel,
+            image: form.image === 'ubuntu:lts' ? null : imageLabel,
             ram_gb: form.ram_gb,
             cpu_cores: form.cpu_cores,
             disk_gb: form.disk_gb,
@@ -209,6 +209,9 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
   };
   const selectedVersion = selectedDistribution?.versions.find(item => item.alias === form.image);
   const imageLabel = selectedVersion ? `${selectedDistribution.name} · ${versionLabel(selectedVersion.version)}` : form.image;
+  const createdImageLabel = createdSuccessData?.image ?? nodes
+    .find(node => node.id === createdSuccessData?.node_id)?.instances
+    ?.find(instance => instance.name === createdSuccessData.name)?.os_image;
 
   const changeType = (type) => {
     if (type === form.type) return;
@@ -339,7 +342,7 @@ export function CreateLXDModal({ nodes, onClose, addToast }) {
               </div>
               <div className="flex justify-between border-b border-border/50 pb-1.5">
                 <span className="text-muted-foreground">{t('wizard.osLabel')}</span>
-                <span className="text-foreground">{createdSuccessData.image}</span>
+                <span className="text-foreground">{createdImageLabel && createdImageLabel !== 'ubuntu:lts' ? createdImageLabel : '—'}</span>
               </div>
               <div className="flex justify-between border-b border-border/50 pb-1.5">
                 <span className="text-muted-foreground">{t('wizard.hwSpecs')}</span>

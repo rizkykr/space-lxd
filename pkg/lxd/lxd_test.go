@@ -95,3 +95,24 @@ func TestSafeZoneName(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordedImageNameUsesInstalledLTSVersion(t *testing.T) {
+	config := map[string]string{
+		"user.space_lxd.image": "ubuntu:lts",
+		"image.version":        "26.04",
+		"image.release":        "resolute",
+		"image.os":             "Ubuntu",
+		"image.description":    "Ubuntu 26.04 LTS amd64",
+	}
+	if got := recordedImageName(config); got != "Ubuntu 26.04 LTS" {
+		t.Fatalf("recorded image = %q", got)
+	}
+	delete(config, "image.version")
+	if got := recordedImageName(config); got != "Ubuntu 26.04 LTS amd64" {
+		t.Fatalf("recorded image without version property = %q", got)
+	}
+	config["user.space_lxd.image"] = "ubuntu:24.04"
+	if got := recordedImageName(config); got != "ubuntu:24.04" {
+		t.Fatalf("explicit image = %q", got)
+	}
+}

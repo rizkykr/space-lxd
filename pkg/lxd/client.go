@@ -378,19 +378,7 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		}
 		memMB := parseMemMB(item.Config["limits.memory"])
 
-		osImage := item.Config["user.space_lxd.image"]
-		if osImage == "" {
-			if desc := item.Config["image.description"]; desc != "" {
-				osImage = desc
-			} else if osName := item.Config["image.os"]; osName != "" {
-				osImage = osName
-				if rel := item.Config["image.release"]; rel != "" {
-					osImage += ":" + rel
-				}
-			} else {
-				osImage = "Linux"
-			}
-		}
+		osImage := recordedImageName(item.Config)
 
 		osName := item.Config["image.os"]
 		if osName == "" {
@@ -435,6 +423,34 @@ func (c *Client) ListInstances() ([]LXD, error) {
 	}
 
 	return instances, nil
+}
+
+var ubuntuLTSVersion = regexp.MustCompile(`^[0-9]{2}\.04(?:\.[0-9]+)?$`)
+
+func recordedImageName(config map[string]string) string {
+	requested := config["user.space_lxd.image"]
+	if requested == "ubuntu:lts" {
+		// LXD persists these properties from the image it actually launched.
+		if version := config["image.version"]; ubuntuLTSVersion.MatchString(version) {
+			return "Ubuntu " + version + " LTS"
+		}
+	}
+	if requested != "" && requested != "ubuntu:lts" {
+		return requested
+	}
+	if description := config["image.description"]; description != "" {
+		return description
+	}
+	if osName := config["image.os"]; osName != "" {
+		if release := config["image.release"]; release != "" {
+			return osName + ":" + release
+		}
+		return osName
+	}
+	if requested != "" {
+		return requested
+	}
+	return "Linux"
 }
 
 func (c *Client) listInstancesFallback() ([]LXD, error) {
