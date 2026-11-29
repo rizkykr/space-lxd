@@ -11,7 +11,7 @@ import { formatByteRate, instanceRates } from '../utils/instanceTelemetry';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Activity, Camera, Play, Square, RotateCcw, Trash2, Info, Terminal, Loader2, Save, Sliders } from 'lucide-react';
+import { Activity, Camera, Play, Square, RotateCcw, Trash2, Terminal, Loader2, Save, Sliders } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function LXDDetailPage() {
@@ -323,38 +323,37 @@ export function LXDDetailPage() {
           {t('console.backToNode', { name: targetNode?.name || nodeId })}
         </EntityBackLink>
         <div className="refine-entity-header">
-          <div className="entity-title-row">
+          <div className="entity-title-row instance-title-row">
             <div className="entity-rename flex-wrap">
               <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
               <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
             </div>
-            <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
-              <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
-                <Trash2 aria-hidden="true" />{t('detail.delete')}
-              </DropdownMenuItem>
-            </EntityMenu>
-          </div>
-          <SectionTabs id={tabsId} label={t('console.instanceFacts')} value={activeTab} onChange={selectSection} sections={[
-            ['overview', t('detail.tabOverview'), Activity],
-            ['details', t('console.instanceFacts'), Info],
-            ['config', t('detail.tabConfig'), Sliders],
-            ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
-            ['terminal', t('console.terminalAction'), Terminal],
-          ]} />
-          <div role="group" aria-label={t('console.actions')} className="flex w-full flex-wrap items-center gap-2">
+            <div role="group" aria-label={t('console.actions')} className="instance-action-group">
               {(isRunning ? [
                 ['stop', t('detail.stop'), Square],
                 ['restart', t('detail.restart'), RotateCcw],
               ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
                 .map(([action, label, Icon]) => (
-                  <Button type="button" variant="outline" size="sm" className="min-h-11" key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
-                    {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}{label}
+                  <Button type="button" variant="outline" size="sm" className="instance-action-button" aria-label={label} key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
+                    {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}<span className="instance-action-label">{label}</span>
                   </Button>
                 ))}
-            <Button type="button" size="sm" className="min-h-11" onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
-              <Terminal className="size-4" aria-hidden="true" />{t('console.terminalAction')}
-            </Button>
+              <Button type="button" size="sm" className="instance-action-button" aria-label={t('console.terminalAction')} onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
+                <Terminal className="size-4" aria-hidden="true" /><span className="instance-action-label">{t('console.terminalAction')}</span>
+              </Button>
+              <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
+                <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
+                  <Trash2 aria-hidden="true" />{t('detail.delete')}
+                </DropdownMenuItem>
+              </EntityMenu>
+            </div>
           </div>
+          <SectionTabs id={tabsId} label={t('console.instanceFacts')} value={activeTab} onChange={selectSection} sections={[
+            ['overview', t('detail.tabOverview'), Activity],
+            ['config', t('detail.tabConfig'), Sliders],
+            ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
+            ['terminal', t('console.terminalAction'), Terminal],
+          ]} />
         </div>
       </div>
 
@@ -362,7 +361,7 @@ export function LXDDetailPage() {
           {/* Tab 1: Overview */}
         <SectionTabPanel id={tabsId} section="overview" active={activeTab === 'overview'}>
           {activeTab === 'overview' && (
-            <div className="space-y-6">
+            <div className="workspace-stack">
               <Card className="workspace-panel">
                 <h2>{t('detail.telemetry')}</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -382,6 +381,26 @@ export function LXDDetailPage() {
                   ))}
                 </div>
               </Card>
+              <div className="entity-summary-grid">
+                <FactPanel title={t('console.instanceFacts')} facts={[
+                  [t('console.host'), targetNode?.name || nodeId],
+                  [t('detail.ipv4'), lxdItem.ipv4 || '—'],
+                  [t('detail.ramLimit'), lxdItem.ram_limit_mb ? `${lxdItem.ram_limit_mb} MB` : '—'],
+                  [t('detail.cpuAllocation'), lxdItem.cpu_cores || '—'],
+                  [t('detail.autostart'), configForm.autostart ? t('common.enabled') : t('common.disabled')],
+                ]} />
+                <FactPanel title={t('detail.specsTitle')} facts={[
+                  [t('detail.baseImage'), lxdItem.os_image || '—'],
+                  [t('detail.architecture'), lxdItem.os_architecture || '—'],
+                  [t('detail.diskQuota'), lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : '—'],
+                  [t('detail.storagePool'), lxdItem.storage_pool || '—'],
+                  [t('detail.networkBridge'), lxdItem.network || '—'],
+                  [t('detail.preset'), lxdItem.template_preset || '—'],
+                  [t('detail.timezone'), lxdItem.timezone || '—'],
+                  [t('detail.nesting'), lxdItem.nesting ? t('common.enabled') : t('common.disabled')],
+                  [t('detail.createdAt'), lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString(lang) : '—'],
+                ]} />
+              </div>
             </div>
           )}
         </SectionTabPanel>
@@ -588,80 +607,6 @@ export function LXDDetailPage() {
           </div>
         </SectionTabPanel>
 
-        <SectionTabPanel id={tabsId} section="details" active={activeTab === 'details'}>
-          {activeTab === 'details' && <div className="workspace-layout">
-              {/* Creation Specs & OS Environment Metadata Card */}
-              <Card className="p-5 space-y-4">
-                <div className="border-b border-border pb-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <span>📦 {t('detail.specsTitle')}</span>
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {t('detail.specsDesc')}
-                  </p>
-                </div>
-
-                <div className="instance-specs text-xs font-mono">
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.baseImage')}</span>
-                    <p className="text-foreground font-bold">
-                      {lxdItem.os_image || '—'}
-                    </p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.architecture')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.os_architecture || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.diskQuota')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.storagePool')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.storage_pool || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.networkBridge')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.network || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.preset')}</span>
-                    <p className="text-primary font-bold capitalize">{lxdItem.template_preset || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.timezone')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.timezone || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.nesting')}</span>
-                    <p className="text-emerald-400 font-bold">{lxdItem.nesting === true ? 'Enabled' : 'Disabled'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.createdAt')}</span>
-                    <p className="text-foreground font-bold">
-                      {lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString() : '—'}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-          <FactPanel title={t('console.instanceFacts')} facts={[
-            [t('console.host'), targetNode?.name || nodeId],
-            [t('detail.ipv4'), lxdItem.ipv4 || '—'],
-            [t('detail.ramLimit'), lxdItem.ram_limit_mb ? `${lxdItem.ram_limit_mb} MB` : '—'],
-            [t('detail.cpuAllocation'), lxdItem.cpu_cores || '—'],
-            [t('detail.autostart'), configForm.autostart ? t('common.enabled') : t('common.disabled')],
-          ]} />
-        </div>}
-        </SectionTabPanel>
 
       </section>
 

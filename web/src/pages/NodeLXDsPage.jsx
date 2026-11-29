@@ -143,7 +143,7 @@ export function NodeLXDsPage() {
   // Hardware & Benchmark State
   const hardwareQuery = useQuery({
     ...nodeActionQuery(nodeId, 'get_hardware'),
-    enabled: activeTab === 'hardware' && Boolean(targetNode),
+    enabled: activeTab === 'details' && Boolean(targetNode),
     staleTime: 120_000,
   });
   const hardware = hardwareQuery.data;
@@ -273,7 +273,6 @@ export function NodeLXDsPage() {
           <SectionTabs id={tabsId} label={t('console.nodeFacts')} value={activeTab} onChange={selectSection} sections={[
             ['containers', t('node.lxdContainers', { n: nodeLXDs.length }), Layers],
             ['details', t('console.nodeFacts'), Server],
-            ['hardware', t('node.hardwareTab'), Cpu],
             ['network', t('console.networkSection'), Network],
             ['terminal', t('node.hostTerminal'), Terminal],
           ]} />
@@ -424,64 +423,66 @@ export function NodeLXDsPage() {
           </div>
         </SectionTabPanel>
 
-          {/* Tab: Hardware & Benchmark */}
-        <SectionTabPanel id={tabsId} section="hardware" active={activeTab === 'hardware'}>
-          <div className="workspace-stack">
-            {/* Actions */}
-            <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  <Cpu className="size-4 text-primary" />
-                  <span>{t('bench.hardwareTitle')}</span>
-                </h2>
-                <p className="text-xs text-muted-foreground">{t('bench.benchDesc')}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => hardwareQuery.refetch()} disabled={loadingHardware || loadingBenchmark}>
-                  <RefreshCw className={`size-3.5 mr-1.5 ${loadingHardware ? 'animate-spin' : ''}`} />
-                  {t('bench.refresh')}
-                </Button>
-                <Button size="sm" onClick={runBenchmark} disabled={loadingBenchmark || loadingHardware}>
-                  {loadingBenchmark ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Zap className="size-3.5 mr-1.5" />}
-                  {t('bench.run')}
-                </Button>
-              </div>
-            </Card>
-
-            <Card className="workspace-panel">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="flex items-center gap-2"><Gauge className="size-4" aria-hidden="true" />{t('bench.benchTitle')}</h2>
-                {loadingBenchmark ? <p role="status" className="text-xs text-muted-foreground">{t('bench.running')}</p>
-                  : benchmark && <p className="text-xs text-muted-foreground">{t('bench.duration')} · {fmt(benchmark.duration_sec)} s</p>}
-              </div>
-              {loadingBenchmark ? <SkeletonRows count={2} /> : benchmark ? (
-                <div className="grid gap-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
-                    <div><h3 className="text-sm font-semibold">{t('bench.speedIndex')}</h3><p className="text-xs text-muted-foreground">{t('bench.indexDesc')}</p></div>
-                    <strong className="text-2xl tabular-nums">{benchmark.speed_index}<span className="text-sm font-normal text-muted-foreground"> / 100</span></strong>
-                  </div>
-                  <section className="grid gap-2">
-                    <div><h3 className="text-sm font-semibold">{t('bench.internet')}</h3><p className="text-xs text-muted-foreground">{t('bench.internetDesc')}</p></div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {networkMetric(t('bench.net'), benchmark.download ?? (benchmark.network_ok ? { mbps: benchmark.network_mbps } : null))}
-                      {networkMetric(t('bench.upload'), benchmark.upload)}
-                    </div>
-                  </section>
-                  <section className="grid gap-2">
-                    <h3 className="text-sm font-semibold">{t('bench.hardwareResults')}</h3>
-                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-                      <Metric label={t('bench.cpuSingle')} value={cpuRate(benchmark.cpu_score)} unit={t('bench.opsPerSec')} />
-                      <Metric label={t('bench.cpuMulti')} value={cpuRate(benchmark.cpu_multi_score)} unit={t('bench.opsPerSec')} />
-                      <Metric label={t('bench.memWrite')} value={fmt(benchmark.memory_write_mbs)} unit={t('bench.mbs')} />
-                      <Metric label={t('bench.memRead')} value={fmt(benchmark.memory_read_mbs)} unit={t('bench.mbs')} />
-                      <Metric label={t('bench.diskWrite')} value={fmt(benchmark.disk_write_mbs)} unit={t('bench.mbs')} />
-                      <Metric label={t('bench.diskRead')} value={fmt(benchmark.disk_read_mbs)} unit={t('bench.mbs')} />
-                    </div>
-                  </section>
+        <SectionTabPanel id={tabsId} section="details" active={activeTab === 'details'}>
+          {activeTab === 'details' && <div className="workspace-stack">
+            <div className="entity-summary-grid">
+              <FactPanel title={t('console.nodeFacts')} facts={[
+                [t('console.status'), targetNode?.status === 'online' ? t('common.online') : t('common.offline')],
+                [t('node.internalIp'), targetNode?.ip || '—'],
+                [t('node.uptime'), targetNode?.uptime || '—'],
+                [t('node.ramUsage'), targetNode?.ram_total_mb ? `${targetNode.ram_used_mb || 0} / ${targetNode.ram_total_mb} MB` : '—'],
+                [t('console.inventory'), nodeLXDs.length],
+              ]} />
+              <Card className="workspace-panel">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="flex items-center gap-2"><Gauge className="size-4" aria-hidden="true" />{t('bench.benchTitle')}</h2>
+                  <Button size="sm" className="min-h-11" onClick={runBenchmark} disabled={loadingBenchmark || loadingHardware}>
+                    {loadingBenchmark ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Zap className="size-3.5 mr-1.5" />}
+                    {t('bench.run')}
+                  </Button>
                 </div>
-              ) : <p className="text-sm text-muted-foreground">{t('bench.benchDesc')}</p>}
-            </Card>
+                {(loadingBenchmark || benchmark) && <div>
+                  {loadingBenchmark ? <p role="status" className="text-xs text-muted-foreground">{t('bench.running')}</p>
+                    : benchmark && <p className="text-xs text-muted-foreground">{t('bench.duration')} · {fmt(benchmark.duration_sec)} s</p>}
+                </div>}
+                {loadingBenchmark ? <SkeletonRows count={2} /> : benchmark ? (
+                  <div className="grid gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
+                      <div><h3 className="text-sm font-semibold">{t('bench.speedIndex')}</h3><p className="text-xs text-muted-foreground">{t('bench.indexDesc')}</p></div>
+                      <strong className="text-2xl tabular-nums">{benchmark.speed_index}<span className="text-sm font-normal text-muted-foreground"> / 100</span></strong>
+                    </div>
+                    <section className="grid gap-2">
+                      <div><h3 className="text-sm font-semibold">{t('bench.internet')}</h3><p className="text-xs text-muted-foreground">{t('bench.internetDesc')}</p></div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {networkMetric(t('bench.net'), benchmark.download ?? (benchmark.network_ok ? { mbps: benchmark.network_mbps } : null))}
+                        {networkMetric(t('bench.upload'), benchmark.upload)}
+                      </div>
+                    </section>
+                    <section className="grid gap-2">
+                      <h3 className="text-sm font-semibold">{t('bench.hardwareResults')}</h3>
+                      <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+                        <Metric label={t('bench.cpuSingle')} value={cpuRate(benchmark.cpu_score)} unit={t('bench.opsPerSec')} />
+                        <Metric label={t('bench.cpuMulti')} value={cpuRate(benchmark.cpu_multi_score)} unit={t('bench.opsPerSec')} />
+                        <Metric label={t('bench.memWrite')} value={fmt(benchmark.memory_write_mbs)} unit={t('bench.mbs')} />
+                        <Metric label={t('bench.memRead')} value={fmt(benchmark.memory_read_mbs)} unit={t('bench.mbs')} />
+                        <Metric label={t('bench.diskWrite')} value={fmt(benchmark.disk_write_mbs)} unit={t('bench.mbs')} />
+                        <Metric label={t('bench.diskRead')} value={fmt(benchmark.disk_read_mbs)} unit={t('bench.mbs')} />
+                      </div>
+                    </section>
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">{t('bench.benchDesc')}</p>}
+              </Card>
+            </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 font-semibold">
+                <Cpu className="size-4 text-primary" aria-hidden="true" />{t('bench.hardwareTitle')}
+              </h2>
+              <Button variant="outline" size="sm" className="min-h-11" onClick={() => hardwareQuery.refetch()} disabled={loadingHardware || loadingBenchmark}>
+                <RefreshCw className={`size-3.5 mr-1.5 ${loadingHardware ? 'animate-spin' : ''}`} />
+                {t('bench.refresh')}
+              </Button>
+            </div>
             {hardwareQuery.isPending ? (
               <Card className="workspace-panel"><FormSkeleton fields={4} /></Card>
             ) : hardware ? (
@@ -579,20 +580,7 @@ export function NodeLXDsPage() {
                 </Card>
               </>
             ) : <DataError retry={hardwareQuery.refetch} />}
-
-          </div>
-        </SectionTabPanel>
-
-        <SectionTabPanel id={tabsId} section="details" active={activeTab === 'details'}>
-          {activeTab === 'details' && (
-          <FactPanel title={t('console.nodeFacts')} facts={[
-            [t('console.status'), targetNode?.status === 'online' ? t('common.online') : t('common.offline')],
-            [t('node.internalIp'), targetNode?.ip || '—'],
-            [t('node.uptime'), targetNode?.uptime || '—'],
-            [t('node.ramUsage'), targetNode?.ram_total_mb ? `${targetNode.ram_used_mb || 0} / ${targetNode.ram_total_mb} MB` : '—'],
-            [t('console.inventory'), nodeLXDs.length],
-          ]} />
-        )}
+          </div>}
         </SectionTabPanel>
 
       </section>

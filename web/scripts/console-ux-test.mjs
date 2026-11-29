@@ -172,6 +172,17 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
   }
   await mobile.goto(base + '/lxds/local-master/web-prod');
+  const mobileActions = mobile.getByRole('group', { name: 'Actions', exact: true });
+  for (const name of ['Stop', 'Restart', 'Terminal', 'Actions for web-prod']) {
+    const action = mobileActions.getByRole('button', { name, exact: true });
+    await action.waitFor();
+    assert.ok((await action.boundingBox()).width >= 44, name);
+  }
+  assert.ok(await mobileActions.evaluate(group => {
+    const tabs = group.closest('.refine-entity-header').querySelector('[role="tablist"]');
+    return group.getBoundingClientRect().bottom <= tabs.getBoundingClientRect().top;
+  }));
+
   for (const name of ['Instance CPU', 'Instance memory', 'Network received (RX)', 'Network sent (TX)']) {
     await mobile.getByRole('img', { name, exact: true }).locator('circle').waitFor();
   }
@@ -300,11 +311,15 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
       button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
     assert.equal(await page.getByRole('heading', { name: 'Node details' }).count(), 0);
     await chooseEntitySection(page, 'Node details');
-    await page.getByRole('heading', { name: 'Node details' }).waitFor();
+    const nodeDetails = page.getByRole('tabpanel', { name: 'Node details' });
+    await nodeDetails.getByRole('heading', { name: 'Node details' }).waitFor();
+    await nodeDetails.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
+    await nodeDetails.getByRole('button', { name: 'Run Benchmark' }).waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Hardware & Benchmark' }).count(), 0);
     await chooseEntitySection(page, 'Network');
     await page.getByRole('textbox', { name: 'Custom Public Domain / Endpoint IP' }).waitFor();
     await assertFits(page, 'node network');
-    await chooseEntitySection(page, 'Hardware & Benchmark');
+    await chooseEntitySection(page, 'Node details');
     await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
     await assertFits(page, 'node hardware');
     let benchmarkRuns = 0;
@@ -352,7 +367,9 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     const backToNode = page.getByRole('link', { name: `Back to ${masterName}` });
     await backToNode.waitFor();
     assert.equal(await backToNode.getAttribute('href'), '/nodes/local-master');
-    assert.equal(await page.getByRole('heading', { name: 'Instance details' }).count(), 0);
+    const instanceOverview = page.getByRole('tabpanel', { name: 'Overview & Telemetry' });
+    await instanceOverview.getByRole('heading', { name: 'Instance details' }).waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Instance details' }).count(), 0);
     assert.ok(await page.getByRole('button', { name: 'Actions for db-stage' }).evaluate(button =>
       button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
     await page.getByRole('button', { name: 'Actions for db-stage' }).click();
@@ -367,8 +384,6 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.keyboard.press('Escape');
     await confirm.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for db-stage');
-    await chooseEntitySection(page, 'Instance details');
-    await page.getByRole('heading', { name: 'Instance details' }).waitFor();
     await assertFits(page, 'instance details');
     await chooseEntitySection(page, 'Configuration & Limits');
     await page.locator('#config-ram').waitFor();
