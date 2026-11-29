@@ -141,9 +141,10 @@ try {
   await desktop.goto(base + '/lxds/local-master/web-prod');
   await desktop.getByText('128 MB', { exact: true }).waitFor();
   const instanceActions = desktop.getByRole('group', { name: 'Actions', exact: true });
-  for (const name of ['Stop', 'Restart', 'Freeze / Pause', 'Terminal']) {
+  for (const name of ['Stop', 'Restart', 'Terminal']) {
     await instanceActions.getByRole('button', { name, exact: true }).waitFor();
   }
+  assert.equal(await instanceActions.getByRole('button', { name: /Freeze|Pause/ }).count(), 0);
   const stopRequest = desktop.waitForRequest(request =>
     request.url().endsWith('/api/nodes/local-master/action') && request.postDataJSON()?.action === 'stop');
   await instanceActions.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -171,6 +172,27 @@ try {
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
   await telemetry.waitFor({ state: 'hidden' });
   await desktop.getByText('Live memory telemetry is unavailable.').waitFor();
+  await instanceActions.getByRole('button', { name: 'Start', exact: true }).waitFor();
+  updated[0].instances[0].status = 'Frozen';
+  dashboardSockets.get(desktop).send(JSON.stringify(updated));
+  await instanceActions.getByRole('button', { name: 'Unfreeze / Resume', exact: true }).waitFor();
+
+  await desktop.route('https://external.test/api/probe', route => {
+    assert.equal(route.request().headers().authorization, undefined);
+    return route.fulfill({status: 401, headers: {'access-control-allow-origin': base}});
+  });
+  const externalStatus = await desktop.evaluate(async () => (await fetch('https://external.test/api/probe')).status);
+  assert.equal(externalStatus, 401);
+  assert.equal(await desktop.evaluate(() => localStorage.getItem('lxd_token')), 'fixture');
+
+  await desktop.route('**/api/header-probe', route => {
+    assert.equal(route.request().headers().authorization, 'Bearer fixture');
+    assert.equal(route.request().headers()['x-probe'], 'preserved');
+    return route.fulfill({status: 204});
+  });
+  assert.equal(await desktop.evaluate(async () => (await fetch(new Request(location.origin + '/api/header-probe', {
+    headers: { 'X-Probe': 'preserved' }
+  }))).status), 204);
 
   async function assertFits(page, context) {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, context);

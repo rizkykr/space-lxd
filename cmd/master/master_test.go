@@ -91,3 +91,23 @@ func TestOriginAllowed(t *testing.T) {
 		t.Fatal("non-listed origin rejected")
 	}
 }
+
+func TestSecurityHeadersProtectPrivateAPIWithoutDisablingStaticCache(t *testing.T) {
+	s := &Server{}
+	handler := s.securityHeadersMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, path := range []string{"/api/nodes", "/assets/dashboard.js"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, directive := range []string{"object-src 'none'", "base-uri 'none'", "form-action 'self'"} {
+			if !strings.Contains(csp, directive) {
+				t.Errorf("%s missing %s", path, directive)
+			}
+		}
+		if got, want := rec.Header().Get("Cache-Control") == "no-store", strings.HasPrefix(path, "/api/"); got != want {
+			t.Errorf("%s no-store = %v, want %v", path, got, want)
+		}
+	}
+}

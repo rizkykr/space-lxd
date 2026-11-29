@@ -295,7 +295,6 @@ export const en = {
   'detail.typeContainer': 'LXC Container',
   'detail.stop': 'Stop',
   'detail.restart': 'Restart',
-  'detail.freeze': 'Freeze / Pause',
   'detail.resume': 'Unfreeze / Resume',
   'detail.start': 'Start',
   'detail.delete': 'Delete',

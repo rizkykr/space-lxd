@@ -295,7 +295,6 @@ export const id = {
   'detail.typeContainer': 'LXC Container',
   'detail.stop': 'Stop',
   'detail.restart': 'Restart',
-  'detail.freeze': 'Bekukan / Pause',
   'detail.resume': 'Lepas Beku / Resume',
   'detail.start': 'Start',
   'detail.delete': 'Hapus',

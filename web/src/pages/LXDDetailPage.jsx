@@ -344,7 +344,6 @@ export function LXDDetailPage() {
             {(isRunning ? [
               ['stop', t('detail.stop'), Square],
               ['restart', t('detail.restart'), RotateCcw],
-              ['pause', t('detail.freeze'), Square],
             ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
               .map(([action, label, Icon]) => (
                 <Button type="button" variant="outline" size="sm" className="min-h-11" key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
