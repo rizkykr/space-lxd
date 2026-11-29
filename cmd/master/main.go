@@ -718,20 +718,27 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	masterHost := joinMasterOrigin(r, s.db.GetSetting("master_public_url", s.cfg.MasterPublic))
+	if !validMasterURL(masterHost) {
+		http.Error(w, "master_public_url is not a valid http(s) URL", http.StatusInternalServerError)
+		return
+	}
+
 	tokenStr := auth.GenerateRandomToken(16)
 	if err := s.db.CreateJoinToken(tokenStr, 60); err != nil {
 		http.Error(w, "Failed to create join token", http.StatusInternalServerError)
 		return
 	}
 
-	masterHost := strings.TrimRight(s.cfg.MasterPublic, "/")
-	if !validMasterURL(masterHost) {
-		http.Error(w, "master_public_url is not a valid http(s) URL", http.StatusInternalServerError)
-		return
+	endpoints := []string{masterHost}
+	for _, endpoint := range s.discoverMasterEndpoints() {
+		if endpoint != masterHost {
+			endpoints = append(endpoints, endpoint)
+		}
 	}
-	eps := strings.Join(s.discoverMasterEndpoints(), ",")
+	eps := strings.Join(endpoints, ",")
 	// shell-quote every interpolated value; the result is meant to run as root.
-	joinCommand := fmt.Sprintf("curl -sSL %s | sudo bash -s -- --master %s --endpoints %s --token %s",
+	joinCommand := fmt.Sprintf("curl -fsSL %s | sudo bash -s -- --master %s --endpoints %s --token %s",
 		shellQuote(masterHost+"/join.sh"), shellQuote(masterHost), shellQuote(eps), shellQuote(tokenStr))
 
 	w.Header().Set("Content-Type", "application/json")
@@ -741,6 +748,14 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 		"join_command": joinCommand,
 		"endpoints":    eps,
 	})
+}
+
+func joinMasterOrigin(r *http.Request, configured string) string {
+	origin := r.Header.Get("Origin")
+	if auth.SameOrigin(r) && validMasterURL(origin) {
+		return origin
+	}
+	return strings.TrimRight(configured, "/")
 }
 
 // handleGetEndpoints returns the candidate master URLs workers can reach,

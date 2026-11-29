@@ -260,3 +260,22 @@ func TestDashboardFilesCacheOnlyFingerprintedAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinMasterOrigin(t *testing.T) {
+	const configured = "http://192.168.97.6:9090/"
+	for _, tt := range []struct{ requestURL, origin, want string }{
+		{"http://100.65.88.99:9090", "http://100.65.88.99:9090", "http://100.65.88.99:9090"},
+		{"http://dashboard.example", "https://dashboard.example", "https://dashboard.example"},
+		{"https://[fd00::1]:9090", "https://[fd00::1]:9090", "https://[fd00::1]:9090"},
+		{"https://dashboard.example", "https://other.example", "http://192.168.97.6:9090"},
+		{"https://dashboard.example", "http://dashboard.example", "http://192.168.97.6:9090"},
+		{"http://dashboard.example", "", "http://192.168.97.6:9090"},
+	} {
+		r := httptest.NewRequest(http.MethodPost, tt.requestURL+"/api/nodes/join-token", nil)
+		r.Header.Set("Origin", tt.origin)
+		r.Header.Set("X-Forwarded-Host", "unused.example")
+		if got := joinMasterOrigin(r, configured); got != tt.want {
+			t.Errorf("join origin for %q and %q = %q, want %q", tt.requestURL, tt.origin, got, tt.want)
+		}
+	}
+}
