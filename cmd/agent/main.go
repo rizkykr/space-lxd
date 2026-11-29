@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,7 +25,22 @@ import (
 	"lxd-manager-dashboard/pkg/ws"
 )
 
+var agentRevision = func() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				return setting.Value
+			}
+		}
+	}
+	return "development"
+}()
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("space-lxd-agent", agentRevision)
+		return
+	}
 	cfg := config.LoadAgentConfig()
 	log.Printf("🚀 Starting Enterprise LXD Manager Agent | Node ID: %s | Master: %s", cfg.NodeID, cfg.MasterURL)
 
@@ -189,8 +205,9 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 			}
 
 			hb := ws.HeartbeatPayload{
-				HostStats: hostStats,
-				Instances: instances,
+				HostStats:     hostStats,
+				Instances:     instances,
+				AgentRevision: agentRevision,
 			}
 			hbBytes, _ := json.Marshal(hb)
 

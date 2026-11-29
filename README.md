@@ -77,6 +77,18 @@ New managed installations and upgrades configure both CLI and web updates automa
 
 Master upgrades from the dashboard and CLI update the master only. Worker agents remain on their installed versions until upgraded separately.
 
+### Updating an existing worker
+
+Update the master first so its `/opt/space-lxd/bin/lxd-manager-agent` contains the new build. From the worker, copy the binary and upgrade script from the master over trusted SSH. Use the binary only if the master and worker have the same architecture.
+
+```sh
+scp SSH_USER@MASTER:/opt/space-lxd/bin/lxd-manager-agent \
+    SSH_USER@MASTER:/opt/space-lxd/scripts/upgrade-agent.sh .
+sudo bash ./upgrade-agent.sh ./lxd-manager-agent
+```
+
+The upgrade restarts only the agent service and preserves its registration. Check **Node details → Agent revision** after the worker reconnects. A worker running an older agent may still report CPU and RAM while its instance uptime is unavailable.
+
 ## 🔗 Adding Worker Nodes (Hybrid Multi-Node Cluster)
 
 To add a new Worker node, open the dashboard (`Node Servers` → `Add Node`) to get a Join Command / Token, then run the command on the worker as `sudo`:

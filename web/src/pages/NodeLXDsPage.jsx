@@ -432,6 +432,7 @@ export function NodeLXDsPage() {
                 [t('node.uptime'), targetNode?.uptime || '—'],
                 [t('node.ramUsage'), targetNode?.ram_total_mb ? `${targetNode.ram_used_mb || 0} / ${targetNode.ram_total_mb} MB` : '—'],
                 [t('console.inventory'), nodeLXDs.length],
+                ...(!targetNode.is_master ? [[t('node.agentRevision'), targetNode.agent_revision?.slice(0, 7) || t('node.agentRevisionUnknown')]] : []),
               ]} />
               <Card className="workspace-panel">
                 <div className="flex flex-wrap items-center justify-between gap-3">

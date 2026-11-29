@@ -41,6 +41,7 @@ export function LXDDetailPage() {
   const instanceKey = `${nodeId}/${lxdName}`;
   const sample = lxdItem?.telemetry;
   const lastStartedAt = lxdItem?.last_started_at;
+  const isWorker = targetNode && !targetNode.is_master;
   const uptime = isRunning && connected && targetNode?.status === 'online'
     ? formatInstanceUptime(lastStartedAt, sample?.sampled_at_ms, lang)
     : null;
@@ -387,7 +388,9 @@ export function LXDDetailPage() {
               </Card>
               <div className="entity-summary-grid">
                 <FactPanel title={t('console.instanceFacts')} facts={[
-                  [t('detail.instanceUptime'), uptime],
+                  [t('detail.instanceUptime'), uptime ?? (isRunning && isWorker && connected && !lastStartedAt
+                    ? t(targetNode.agent_revision ? 'detail.workerStartUnavailable' : 'detail.workerUptimeUpgrade')
+                    : null)],
                   [t('detail.lastStarted'), lastStartedAt && <time dateTime={lastStartedAt}>{new Date(lastStartedAt).toLocaleString(lang)}</time>],
                   [t('console.host'), targetNode?.name || nodeId],
                   [t('detail.ipv4'), lxdItem.ipv4 || '—'],

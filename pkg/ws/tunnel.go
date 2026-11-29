@@ -43,8 +43,9 @@ type WSMessage struct {
 }
 
 type HeartbeatPayload struct {
-	HostStats lxd.HostStats  `json:"host_stats"`
-	Instances []lxd.Instance `json:"instances"`
+	HostStats     lxd.HostStats  `json:"host_stats"`
+	Instances     []lxd.Instance `json:"instances"`
+	AgentRevision string         `json:"agent_revision,omitempty"`
 }
 
 type RPCReqPayload struct {
@@ -74,17 +75,18 @@ type AgentConnection struct {
 	NodeName          string
 	Conn              *websocket.Conn
 	LastSeen          time.Time
-	HostStats         lxd.HostStats
-	Instances         []lxd.Instance
+	heartbeat         HeartbeatPayload
 	heartbeatReceived bool
 	mu                sync.Mutex // guards writes to Conn AND HostStats/Instances/LastSeen
 }
 
 // Snapshot returns the latest heartbeat and an independent inventory slice.
-func (a *AgentConnection) Snapshot() (hostStats lxd.HostStats, instances []lxd.Instance, lastSeen time.Time, heartbeatReceived bool) {
+func (a *AgentConnection) Snapshot() (HeartbeatPayload, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.HostStats, slices.Clone(a.Instances), a.LastSeen, a.heartbeatReceived
+	heartbeat := a.heartbeat
+	heartbeat.Instances = slices.Clone(heartbeat.Instances)
+	return heartbeat, a.heartbeatReceived
 }
 
 type rpcWaiter struct {
@@ -233,8 +235,7 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 		var hb HeartbeatPayload
 		if err := json.Unmarshal(msg.Payload, &hb); err == nil {
 			agent.mu.Lock()
-			agent.HostStats = hb.HostStats
-			agent.Instances = hb.Instances
+			agent.heartbeat = hb
 			agent.heartbeatReceived = true
 			agent.mu.Unlock()
 		}

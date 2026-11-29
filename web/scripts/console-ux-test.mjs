@@ -445,6 +445,24 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await joining.close();
 
+  const workerSample = structuredClone(sample);
+  const workerInstance = structuredClone(sample[0].instances[0]);
+  workerSample[1].instances = [workerInstance];
+  const workerUptime = await makePage({ width: 390, height: 760 }, { firstSnapshot: workerSample });
+  await workerUptime.goto(base + '/lxds/worker-1/web-prod');
+  await workerUptime.getByText('Update the worker agent to get uptime.').waitFor();
+  workerSample[1].agent_revision = 'abcdef0123456789';
+  workerInstance.last_started_at = new Date(500).toISOString();
+  workerInstance.telemetry.sampled_at_ms = 2500;
+  dashboardSockets.get(workerUptime).send(JSON.stringify(workerSample));
+  await workerUptime.locator('dl > div').filter({ has: workerUptime.getByText('Uptime', { exact: true }) })
+    .locator('dd').filter({ hasText: /^2 sec$/ }).waitFor();
+  await workerUptime.getByText('Last started', { exact: true }).waitFor();
+  await workerUptime.goto(base + '/nodes/worker-1');
+  await chooseEntitySection(workerUptime, 'Node details');
+  await workerUptime.getByText('abcdef0', { exact: true }).waitFor();
+  await workerUptime.close();
+
   const updateAccess = await makePage({ width: 390, height: 760 });
   let versionResponse = { current_commit: '123abcd', latest_commit: '123abcd', has_update: false, dashboard_update_enabled: false };
   await updateAccess.route('**/api/system/version', route => route.fulfill({ json: versionResponse }));

@@ -38,6 +38,7 @@ type NodeSnapshot struct {
 	db.Node
 	Instances        []lxd.LXD `json:"instances"`
 	InventoryPending bool      `json:"inventory_pending,omitempty"`
+	AgentRevision    string    `json:"agent_revision,omitempty"`
 	NetRxBytes       uint64    `json:"net_rx_bytes"`
 	NetTxBytes       uint64    `json:"net_tx_bytes"`
 }
@@ -655,9 +656,12 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 		insts := []lxd.LXD{}
 		var netRx, netTx uint64
 		var inventoryPending bool
+		var agentRevision string
 		if agent, ok := s.hub.GetAgent(n.ID); ok {
 			// copy dynamic fields under lock (no data race)
-			hb, instances, _, heartbeatReceived := agent.Snapshot()
+			heartbeat, heartbeatReceived := agent.Snapshot()
+			hb := heartbeat.HostStats
+			agentRevision = heartbeat.AgentRevision
 			inventoryPending = !heartbeatReceived
 			n.Status = "online"
 			n.CPUUsagePct = hb.CPUUsagePct
@@ -676,7 +680,7 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 			}
 			netRx = hb.NetRxBytes
 			netTx = hb.NetTxBytes
-			insts = instances
+			insts = heartbeat.Instances
 		} else if n.IsMaster {
 			n.Status = "online"
 			client := s.clusterClient
@@ -714,6 +718,7 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 			Node:             n,
 			Instances:        insts,
 			InventoryPending: inventoryPending,
+			AgentRevision:    agentRevision,
 			NetRxBytes:       netRx,
 			NetTxBytes:       netTx,
 		})
@@ -1039,8 +1044,8 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		// 1. Purge all LXD containers on the node; stop on first error.
 		purged := 0
 		if agent, ok := s.hub.GetAgent(nodeID); ok {
-			_, instances, _, _ := agent.Snapshot()
-			for _, inst := range instances {
+			heartbeat, _ := agent.Snapshot()
+			for _, inst := range heartbeat.Instances {
 				if _, err := s.hub.SendRPC(nodeID, "delete", ws.RPCReqPayload{Name: inst.Name}, 15*time.Second); err != nil {
 					http.Error(w, fmt.Sprintf("failed to delete instance '%s': %v", inst.Name, err), http.StatusInternalServerError)
 					return
