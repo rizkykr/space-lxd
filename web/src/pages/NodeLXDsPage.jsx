@@ -4,9 +4,9 @@ import { DataError, PageSkeleton, FormSkeleton, SkeletonRows } from '../componen
 import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { Link, useParams, useNavigate } from '@tanstack/react-router';
-import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
+import { EntityBackLink, EntityMenu, FactPanel } from '../components/ui/workspace';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { TerminalModal } from '../components/modals/TerminalModal';
 import { NodeHostTerminal } from '../components/terminal/NodeHostTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
@@ -212,10 +212,9 @@ export function NodeLXDsPage() {
 
   return (
     <div className="console-page">
-      {/* Header & Breadcrumb */}
+      <EntityBackLink to="/nodes">{t('console.backToNodes')}</EntityBackLink>
       <div className="refine-entity-header">
         <div className="entity-heading">
-          <EntityBreadcrumb label={t('console.breadcrumb')} parents={[{ name: t('nodes.title'), to: '/nodes' }]} current={targetNode?.name || nodeId} />
           <div className="entity-title-row">
             {isEditingName ? (
               <div className="entity-rename">
@@ -240,39 +239,33 @@ export function NodeLXDsPage() {
                   <span className={`size-2.5 shrink-0 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                   <span>{targetNode?.name || nodeId}</span>
                 </h1>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="entity-edit text-muted-foreground hover:text-primary"
-                  title={t('nodes.renameNode')}
-                  onClick={() => { setNodeNewName(targetNode?.name || ''); setIsEditingName(true); }}
-                >
-                  <Edit2 className="size-3.5" />
-                </Button>
+                <EntityMenu label={t('console.nodeActions', { name: targetNode.name })}>
+                  <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
+                    {[
+                      ['containers', t('node.lxdContainers', { n: nodeLXDs.length }), Layers],
+                      ['details', t('console.nodeFacts'), Server],
+                      ['hardware', t('node.hardwareTab'), Cpu],
+                      ['network', t('console.networkSection'), Network],
+                      ['terminal', t('node.hostTerminal'), Terminal],
+                    ].map(([key, label, Icon]) => (
+                      <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => { setNodeNewName(targetNode.name); setIsEditingName(true); }}>
+                    <Edit2 aria-hidden="true" />{t('nodes.renameNode')}
+                  </DropdownMenuItem>
+                  {!targetNode.is_master && <DropdownMenuItem data-destructive onSelect={promptDeleteNode}>
+                    <Trash2 aria-hidden="true" />{t('node.deleteNode')}
+                  </DropdownMenuItem>}
+                </EntityMenu>
               </div>
             )}
-            <Badge variant={targetNode?.is_master ? 'info' : 'secondary'} className="text-[10px]">
-              {targetNode?.is_master ? t('common.master') : t('common.worker')}
-            </Badge>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => onOpenCreateLXD(nodeId)}>
-            <Plus className="size-4 mr-1.5" />
-            <span>{t('node.createLxd')}</span>
-          </Button>
         </div>
       </div>
 
-      <div className="workspace-layout">
-        <section className="workspace-content">
-          <SectionNavigation label={t('console.navigation')} value={activeTab} onChange={selectSection} sections={[
-            ['containers', t('node.lxdContainers', { n: nodeLXDs.length }), Layers],
-            ['hardware', t('node.hardwareTab'), Cpu],
-            ['network', t('console.networkSection'), Network],
-            ['terminal', t('node.hostTerminal'), Terminal],
-          ]} />
+      <section className="workspace-content">
           {activeTab === 'network' && (
             <Card className="workspace-panel">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -306,23 +299,27 @@ export function NodeLXDsPage() {
           )}
           {/* Tab: LXD Containers */}
           <div className={activeTab === 'containers' ? 'workspace-stack' : 'hidden'}>
-            {/* Search */}
-            <Card className="p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Layers className="size-4 text-primary" />
-                <span>{t('node.lxdContainers', { n: filteredLXDs.length })}</span>
-              </h2>
-              <Input
-                type="text"
-                aria-label={t('node.search')}
-                placeholder={t('node.search')}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full sm:w-64"
-              />
-            </Card>
-
-            {!Array.isArray(targetNode.instances) || targetNode.status === 'offline' ? <DataError retry={retryCluster} /> : <Card className="overflow-hidden">
+            <Card className="overflow-hidden">
+              <header className="entity-table-toolbar">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="flex items-center gap-2 text-sm font-bold">
+                    <Layers className="size-4 text-primary" aria-hidden="true" />
+                    {t('node.lxdContainers', { n: filteredLXDs.length })}
+                  </h2>
+                  <Button className="min-h-11" onClick={() => onOpenCreateLXD(nodeId)} disabled={targetNode.status === 'offline'}>
+                    <Plus className="size-4" aria-hidden="true" />{t('node.createLxd')}
+                  </Button>
+                </div>
+                <Input
+                  type="search"
+                  aria-label={t('node.search')}
+                  placeholder={t('node.search')}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full sm:max-w-72"
+                />
+              </header>
+              {!Array.isArray(targetNode.instances) || targetNode.status === 'offline' ? <DataError retry={retryCluster} /> :
               <div className="console-table-scroll">
                 <table className="console-table workspace-workloads">
                   <thead>
@@ -390,8 +387,8 @@ export function NodeLXDsPage() {
                     )}
                   </tbody>
                 </table>
-              </div>
-            </Card>}
+              </div>}
+            </Card>
           </div>
 
           {/* Tab: Host Terminal */}
@@ -590,19 +587,16 @@ export function NodeLXDsPage() {
             </Card>
           </div>
 
-        </section>
-        <aside className="workspace-aside">
+        {activeTab === 'details' && (
           <FactPanel title={t('console.nodeFacts')} facts={[
             [t('console.status'), targetNode?.status === 'online' ? t('common.online') : t('common.offline')],
             [t('node.internalIp'), targetNode?.ip || '—'],
             [t('node.uptime'), targetNode?.uptime || '—'],
             [t('node.ramUsage'), targetNode?.ram_total_mb ? `${targetNode.ram_used_mb || 0} / ${targetNode.ram_total_mb} MB` : '—'],
             [t('console.inventory'), nodeLXDs.length],
-          ]}>
-            {targetNode && !targetNode.is_master && <Button variant="outline" onClick={promptDeleteNode}>{t('node.deleteNode')}</Button>}
-          </FactPanel>
-        </aside>
-      </div>
+          ]} />
+        )}
+      </section>
 
       {/* LXD Container Terminal Modal */}
       {activeTerminalTarget && (

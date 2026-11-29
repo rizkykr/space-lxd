@@ -9,7 +9,7 @@ const base = 'http://console.test';
 const entry = resolve(process.argv[2] ?? 'dist');
 let launchPayload;
 const dashboardSockets = new Map();
-const masterName = 'nusatirtateknologi.cloud (Master)';
+const masterName = 'nusatirtateknologi.cloud';
 const sample = [{
   id: 'local-master', name: masterName, status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
   ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
@@ -56,6 +56,11 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
     return route.fulfill({ path: url.pathname.startsWith('/assets/') ? join(entry, url.pathname) : join(entry, 'index.html') });
   });
   return page;
+}
+
+async function chooseEntitySection(page, menu, section) {
+  await page.getByRole('button', { name: menu, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: section, exact: typeof section === 'string' }).click();
 }
 
 try {
@@ -172,10 +177,12 @@ try {
     await assertFits(page, 'node list view');
 
     await page.goto(base + '/nodes/local-master');
-    await page.getByRole('heading', { name: 'Node details' }).waitFor();
     await page.getByRole('heading', { name: masterName }).waitFor();
-    const nodeCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await nodeCrumbs.getByRole('link', { name: 'Node Servers' }).waitFor();
+    const backToNodes = page.getByRole('link', { name: 'Back to Nodes' });
+    await backToNodes.waitFor();
+    assert.equal(await backToNodes.getAttribute('href'), '/nodes');
+    assert.equal(await page.locator('.refine-entity-header').getByText('MASTER', { exact: true }).count(), 0);
+    await page.locator('.entity-table-toolbar').getByRole('button', { name: 'Create LXD Container' }).waitFor();
     const rowActions = page.getByRole('button', { name: 'Actions for web-prod' });
     await rowActions.focus();
     await page.keyboard.press('Enter');
@@ -183,13 +190,17 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await rowActions.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
-    await page.getByRole('button', { name: 'Network', exact: true }).click();
+    const nodeMenu = `Node actions for ${masterName}`;
+    assert.equal(await page.getByRole('heading', { name: 'Node details' }).count(), 0);
+    await chooseEntitySection(page, nodeMenu, 'Node details');
+    await page.getByRole('heading', { name: 'Node details' }).waitFor();
+    await chooseEntitySection(page, nodeMenu, 'Network');
     await page.getByRole('textbox', { name: 'Custom Public Domain / Endpoint IP' }).waitFor();
     await assertFits(page, 'node network');
-    await page.getByRole('button', { name: 'Hardware & Benchmark' }).click();
+    await chooseEntitySection(page, nodeMenu, 'Hardware & Benchmark');
     await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
     await assertFits(page, 'node hardware');
-    await page.getByRole('button', { name: 'Host Terminal', exact: true }).click();
+    await chooseEntitySection(page, nodeMenu, 'Host Terminal');
     await page.getByRole('heading', { name: 'Host Terminal' }).waitFor();
     await assertFits(page, 'host terminal');
 
@@ -201,15 +212,18 @@ try {
     await page.keyboard.press('Escape');
 
     await page.goto(base + '/lxds/local-master/db-stage');
+    await page.getByRole('heading', { name: 'db-stage' }).waitFor();
+    const backToNode = page.getByRole('link', { name: `Back to ${masterName}` });
+    await backToNode.waitFor();
+    assert.equal(await backToNode.getAttribute('href'), '/nodes/local-master');
+    assert.equal(await page.getByRole('heading', { name: 'Instance details' }).count(), 0);
+    await chooseEntitySection(page, 'Actions for db-stage', 'Instance details');
     await page.getByRole('heading', { name: 'Instance details' }).waitFor();
-    const instanceCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await instanceCrumbs.getByRole('link', { name: masterName }).waitFor();
-    assert.equal(await instanceCrumbs.getByRole('link', { name: 'Node Servers' }).isVisible(), page === desktop);
-    await assertFits(page, 'instance breadcrumbs');
-    await page.getByRole('button', { name: 'Configuration & Limits' }).click();
+    await assertFits(page, 'instance details');
+    await chooseEntitySection(page, 'Actions for db-stage', 'Configuration & Limits');
     await page.locator('#config-ram').waitFor();
     await assertFits(page, 'instance settings');
-    await page.getByRole('button', { name: /Snapshots/ }).click();
+    await chooseEntitySection(page, 'Actions for db-stage', /^Snapshots/);
     await page.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
     await assertFits(page, 'instance snapshots');
 
@@ -298,7 +312,7 @@ try {
     socket.send(Buffer.concat([unicode.subarray(1), Buffer.from('\r\nuser$ next-command\r\n')]));
   });
   await terminalPage.goto(base + '/nodes/local-master');
-  await terminalPage.getByRole('button', { name: 'Host Terminal', exact: true }).click();
+  await chooseEntitySection(terminalPage, `Node actions for ${masterName}`, 'Host Terminal');
   await terminalPage.waitForFunction(expected => {
     const rows = document.querySelector('.xterm-rows');
     return rows?.textContent.includes(expected) && rows.textContent.includes('Unicode ✓') && rows.textContent.includes('user$ next-command');
@@ -345,13 +359,13 @@ try {
   (await snapshotSocket.promise).send(JSON.stringify(sample));
   await delayed.getByRole('heading', { name: 'web-prod' }).waitFor();
   assert.equal(fallbackRequests, 0);
-  await delayed.getByRole('button', { name: 'Snapshots', exact: true }).click();
+  await chooseEntitySection(delayed, 'Actions for web-prod', 'Snapshots');
   await delayed.locator('main [data-loading-skeleton]').first().waitFor();
   sendSnapshots.resolve();
   await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
   assert.equal(snapshotRequests, 1);
-  await delayed.getByRole('button', { name: 'Overview & Telemetry' }).click();
-  await delayed.getByRole('button', { name: 'Snapshots (0)', exact: true }).click();
+  await chooseEntitySection(delayed, 'Actions for web-prod', 'Overview & Telemetry');
+  await chooseEntitySection(delayed, 'Actions for web-prod', 'Snapshots (0)');
   await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
   assert.equal(snapshotRequests, 1, 'returning to a fresh tab must reuse the cached snapshot list');
 

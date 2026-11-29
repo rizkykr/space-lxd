@@ -1,24 +1,23 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
-import { Card } from './primitives';
+import { ArrowLeft, Ellipsis, Loader2 } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './dropdown-menu';
+import { Button, Card } from './primitives';
 
-export function EntityBreadcrumb({ label, parents, current }) {
-  return (
-    <nav className="entity-breadcrumb" aria-label={label}>
-      <ol>
-        {parents.map(({ name, to, params }) => (
-          <li key={to}>
-            <Link to={to} params={params} title={name}>
-              <ArrowLeft className="entity-breadcrumb-back" aria-hidden="true" />
-              <span>{name}</span>
-            </Link>
-            <ChevronRight className="entity-breadcrumb-divider" aria-hidden="true" />
-          </li>
-        ))}
-        <li className="entity-breadcrumb-current" aria-current="page" title={current}><span>{current}</span></li>
-      </ol>
-    </nav>
-  );
+export function EntityBackLink({ to, params, children }) {
+  return <Link to={to} params={params} className="entity-back-link">
+    <ArrowLeft aria-hidden="true" /><span>{children}</span>
+  </Link>;
+}
+
+export function EntityMenu({ label, children, loading = false }) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button type="button" variant="outline" size="icon" className="entity-edit" aria-label={label} aria-busy={loading}>
+        {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Ellipsis className="size-5" aria-hidden="true" />}
+      </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 export function SectionNavigation({ label, sections, value, onChange }) {

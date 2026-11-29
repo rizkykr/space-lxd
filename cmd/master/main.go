@@ -126,7 +126,7 @@ func main() {
 	masterHost := lxd.NewClient(cfg.LXDSocket).GetHostStats()
 	_ = database.UpsertNode(db.Node{
 		ID:              "local-master",
-		Name:            fmt.Sprintf("%s (Master)", masterHost.Hostname),
+		Name:            masterHost.Hostname,
 		IP:              masterHost.IP,
 		Status:          "online",
 		OSName:          masterHost.OS,

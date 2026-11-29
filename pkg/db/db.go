@@ -334,7 +334,11 @@ func (db *DB) UpsertNode(node Node) error {
 	INSERT INTO nodes (id, name, ip, custom_ip_domain, status, os_name, kernel, uptime, load_avg, cpu_cores, cpu_usage_pct, ram_total_mb, ram_used_mb, storage_total_gb, storage_used_gb, storage_usage_pct, secret_token, is_master, last_seen, created_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 	ON CONFLICT(id) DO UPDATE SET
-		name=CASE WHEN nodes.name != '' AND nodes.name != nodes.id THEN nodes.name ELSE excluded.name END,
+		name=CASE
+			WHEN nodes.id = 'local-master' AND nodes.name = excluded.name || ' (Master)' THEN excluded.name
+			WHEN nodes.name != '' AND nodes.name != nodes.id THEN nodes.name
+			ELSE excluded.name
+		END,
 		ip=excluded.ip,
 		custom_ip_domain=CASE WHEN nodes.custom_ip_domain != '' THEN nodes.custom_ip_domain ELSE excluded.custom_ip_domain END,
 		status=excluded.status,

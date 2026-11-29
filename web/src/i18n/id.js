@@ -2,6 +2,9 @@
 export const id = {
   'console.loadError': 'Data ini gagal dimuat.',
   'console.nodeNotFound': 'Node {name} tidak ditemukan.',
+  'console.backToNodes': 'Kembali ke Daftar Node',
+  'console.backToNode': 'Kembali ke {name}',
+  'console.nodeActions': 'Tindakan node {name}',
   'console.retry': 'Coba lagi',
   'console.overviewNav': 'Ringkasan',
   'console.nodeFacts': 'Detail node',
@@ -33,7 +36,6 @@ export const id = {
   'console.actions': 'Tindakan',
   'console.instanceActions': 'Tindakan untuk {name}',
   'console.removeKey': 'Hapus kunci SSH {name}',
-  'console.breadcrumb': 'Jejak navigasi',
   'console.nodeInstances': 'Instans',
   'console.inventory': 'Inventaris instance',
   'console.inventoryDescription': 'Cari kontainer atau mesin virtual di seluruh klaster.',

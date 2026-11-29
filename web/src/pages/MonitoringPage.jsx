@@ -1,16 +1,17 @@
 import { DataError, PageSkeleton } from '../components/ui/loading';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { useNavigate } from '@tanstack/react-router';
-import { Card, Button, Badge, Select } from '../components/ui/primitives';
+import { Link } from '@tanstack/react-router';
+import { EntityMenu } from '../components/ui/workspace';
+import { DropdownMenuItem } from '../components/ui/dropdown-menu';
+import { Card, Button, Select } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { TerminalModal } from '../components/modals/TerminalModal';
-import { LineChart, ChevronDown, ChevronUp, Terminal, Play, Square, Sliders } from 'lucide-react';
+import { LineChart, ChevronDown, ChevronUp, Terminal, Play, Square } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function MonitoringPage() {
   const { nodes, clusterPending, clusterError, retryCluster, clusterSampleAt, addToast } = useOutletContext();
-  const navigate = useNavigate();
   const { t } = useI18n();
 
   const [selectedNodeId, setSelectedNodeId] = useState('all');
@@ -105,7 +106,6 @@ export function MonitoringPage() {
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className={`size-2 shrink-0 rounded-full ${node.status === 'online' ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
                     <h2 className="min-w-0 text-lg font-bold text-foreground tracking-tight">{node.name}</h2>
-                    {node.is_master ? <Badge variant="info">{t('node.masterNode')}</Badge> : <Badge variant="secondary">{t('node.workerNode')}</Badge>}
                   </div>
                   <p className="text-xs font-mono text-muted-foreground mt-1">
                     {node.ip || '—'}{node.os_name ? ` · ${node.os_name}` : ''}
@@ -154,14 +154,14 @@ export function MonitoringPage() {
                   </h3>
 
                   <div className="overflow-x-auto border border-border rounded-lg">
-                    <table className="w-full text-left border-collapse text-xs font-mono">
+                    <table className="console-table workspace-workloads">
                       <thead>
                         <tr className="bg-background border-b border-border text-muted-foreground uppercase text-[10px]">
                           <th className="py-2.5 px-3">{t('mon.container')}</th>
                           <th className="py-2.5 px-3">Status</th>
-                          <th className="py-2.5 px-3">{t('mon.ip')}</th>
-                          <th className="py-2.5 px-3">{t('mon.ramUsed')}</th>
-                          <th className="py-2.5 px-3 text-right">{t('mon.action')}</th>
+                          <th className="workspace-workload-extra">{t('mon.ip')}</th>
+                          <th className="workspace-workload-extra">{t('mon.ramUsed')}</th>
+                          <th className="workspace-workload-menu">{t('mon.action')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border font-sans">
@@ -172,32 +172,25 @@ export function MonitoringPage() {
                             const isRunning = lxd.status.toLowerCase() === 'running';
                             return (
                               <tr key={idx} className="hover:bg-accent/40 transition">
-                                <td className="py-2.5 px-3 font-bold text-foreground">{lxd.name}</td>
+                                <td className="workspace-workload-name font-bold text-foreground">
+                                  <Link to="/lxds/$nodeId/$lxdName" params={{ nodeId: node.id, lxdName: lxd.name }} className="text-primary hover:underline">{lxd.name}</Link>
+                                  <small className="workspace-workload-ip">{lxd.ipv4 || '—'}</small>
+                                </td>
                                 <td className="py-2.5 px-3 font-mono">
                                   <span className={isRunning ? 'text-emerald-400 font-bold' : 'text-muted-foreground'}>{lxd.status}</span>
                                 </td>
-                                <td className="py-2.5 px-3 font-mono">{lxd.ipv4 || '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{lxd.ram_used_mb ? `${lxd.ram_used_mb} MB` : '—'}</td>
-                                <td className="py-2.5 px-3 text-right">
-                                  <div className="flex items-center justify-end gap-1">
-                                    <Button variant="ghost" size="icon" onClick={() => navigate({ to: `/lxds/${node.id}/${lxd.name}` })} title={t('mon.inspect')}>
-                                      <Sliders className="size-3.5 text-muted-foreground" />
-                                    </Button>
-                                    {isRunning ? (
-                                      <>
-                                        <Button variant="ghost" size="icon" onClick={() => setActiveTerminalTarget({ ...lxd, node_name: node.name })} title={t('mon.terminal')}>
-                                          <Terminal className="size-3.5 text-primary" />
-                                        </Button>
-                                        <Button variant="ghost" size="icon" onClick={() => handleLXDAction(node.id, 'stop', lxd.name)} title={t('mon.stop')}>
-                                          <Square className="size-3.5 text-amber-400" />
-                                        </Button>
-                                      </>
-                                    ) : (
-                                      <Button variant="ghost" size="icon" onClick={() => handleLXDAction(node.id, 'start', lxd.name)} title={t('mon.start')}>
-                                        <Play className="size-3.5 text-emerald-400" />
-                                      </Button>
-                                    )}
-                                  </div>
+                                <td className="workspace-workload-extra font-mono">{lxd.ipv4 || '—'}</td>
+                                <td className="workspace-workload-extra font-mono">{lxd.ram_used_mb ? `${lxd.ram_used_mb} MB` : '—'}</td>
+                                <td className="workspace-workload-menu">
+                                  <EntityMenu label={t('console.instanceActions', { name: lxd.name })}>
+                                    {isRunning && <DropdownMenuItem onSelect={() => setActiveTerminalTarget({ ...lxd, node_id: node.id, node_name: node.name })}>
+                                      <Terminal aria-hidden="true" />{t('mon.terminal')}
+                                    </DropdownMenuItem>}
+                                    <DropdownMenuItem onSelect={() => handleLXDAction(node.id, isRunning ? 'stop' : 'start', lxd.name)}>
+                                      {isRunning ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+                                      {t(isRunning ? 'mon.stop' : 'mon.start')}
+                                    </DropdownMenuItem>
+                                  </EntityMenu>
                                 </td>
                               </tr>
                             );

@@ -125,3 +125,27 @@ func TestSetNodeStatus(t *testing.T) {
 		t.Fatalf("status %q", n.Status)
 	}
 }
+
+func TestUpsertNodeUpdatesOnlyLegacyDefaultMasterName(t *testing.T) {
+	for _, tc := range []struct{ id, previous, want string }{
+		{"local-master", "atlas (Master)", "atlas"},
+		{"local-master", "Primary host (Master)", "Primary host (Master)"},
+		{"worker", "atlas (Master)", "atlas (Master)"},
+	} {
+		t.Run(tc.previous+"/"+tc.id, func(t *testing.T) {
+			d := newTestDB(t)
+			node := Node{ID: tc.id, Name: tc.previous, Status: "online", IsMaster: tc.id == "local-master"}
+			if err := d.UpsertNode(node); err != nil {
+				t.Fatal(err)
+			}
+			node.Name = "atlas"
+			if err := d.UpsertNode(node); err != nil {
+				t.Fatal(err)
+			}
+			got, err := d.GetNode(tc.id)
+			if err != nil || got.Name != tc.want || got.IsMaster != node.IsMaster {
+				t.Fatalf("got name=%q master=%t, err=%v", got.Name, got.IsMaster, err)
+			}
+		})
+	}
+}

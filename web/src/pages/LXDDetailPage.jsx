@@ -4,13 +4,14 @@ import { DataError, PageSkeleton, FormSkeleton, SkeletonRows, Skeleton } from '.
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
-import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
+import { EntityBackLink, EntityMenu, FactPanel } from '../components/ui/workspace';
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator } from '../components/ui/dropdown-menu';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../components/ui/primitives';
 import { formatByteRate, instanceRates } from '../utils/instanceTelemetry';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Activity, Camera, Play, Square, RotateCcw, Trash2, Terminal, Loader2, Save, Sliders } from 'lucide-react';
+import { Activity, Camera, Play, Square, RotateCcw, Trash2, Info, Terminal, Loader2, Save, Sliders } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function LXDDetailPage() {
@@ -311,165 +312,50 @@ export function LXDDetailPage() {
 
   return (
     <div className="console-page">
-      {/* Breadcrumb Navigation Header */}
+      <EntityBackLink to="/nodes/$nodeId" params={{ nodeId }}>
+        {t('console.backToNode', { name: targetNode?.name || nodeId })}
+      </EntityBackLink>
       <div className="refine-entity-header">
-        <div className="entity-heading">
-          <EntityBreadcrumb label={t('console.breadcrumb')} parents={[
-            { name: t('nodes.title'), to: '/nodes' },
-            { name: targetNode?.name || nodeId, to: '/nodes/$nodeId', params: { nodeId } },
-          ]} current={lxdName} />
-          <div className="entity-title-row">
-            <h1 className="console-page-title entity-title">
-              <span className={`size-2.5 shrink-0 rounded-full ${isRunning ? 'bg-emerald-400 animate-pulse' : isFrozen ? 'bg-amber-400' : 'bg-muted-foreground'}`}></span>
-              <span>{lxdName}</span>
-            </h1>
-            <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'} className="text-[10px]">
-              {(lxdItem.status || "").toUpperCase()}
-            </Badge>
+        <div className="entity-title-row">
+          <div className="entity-rename">
+            <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
+            <EntityMenu label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
+              <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
+                {[
+                  ['overview', t('detail.tabOverview'), Activity],
+                  ['details', t('console.instanceFacts'), Info],
+                  ['config', t('detail.tabConfig'), Sliders],
+                  ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
+                  ['terminal', t('detail.tabTerminal'), Terminal],
+                ].map(([key, label, Icon]) => (
+                  <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              {(isRunning ? [
+                ['stop', t('detail.stop'), Square],
+                ['restart', t('detail.restart'), RotateCcw],
+                ['pause', t('detail.freeze'), Square],
+              ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
+                .map(([action, label, Icon]) => (
+                  <DropdownMenuItem key={action} disabled={Boolean(loadingAction)} onSelect={() => handleAction(action)}>
+                    <Icon aria-hidden="true" />{label}
+                  </DropdownMenuItem>
+                ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
+                <Trash2 aria-hidden="true" />{t('detail.delete')}
+              </DropdownMenuItem>
+            </EntityMenu>
           </div>
-        </div>
-
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {isRunning ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 px-2.5 sm:px-3 text-xs"
-                onClick={() => handleAction('stop')}
-                disabled={!!loadingAction}
-                title={t('detail.stop')}
-              >
-                {loadingAction === 'stop' ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5 text-amber-400 sm:mr-1.5" />}
-                <span className="inline">{t('detail.stop')}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 px-2.5 sm:px-3 text-xs"
-                onClick={() => handleAction('restart')}
-                disabled={!!loadingAction}
-                title={t('detail.restart')}
-              >
-                {loadingAction === 'restart' ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5 text-cyan-400 sm:mr-1.5" />}
-                <span className="inline">{t('detail.restart')}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 px-2.5 sm:px-3 text-xs"
-                onClick={() => handleAction('pause')}
-                disabled={!!loadingAction}
-                title={t('detail.freeze')}
-              >
-                {loadingAction === 'pause' ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5 text-purple-400 sm:mr-1.5" />}
-                <span className="inline">{t('detail.freeze')}</span>
-              </Button>
-            </>
-          ) : isFrozen ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2.5 sm:px-3 text-xs"
-              onClick={() => handleAction('resume')}
-              disabled={!!loadingAction}
-              title={t('detail.resume')}
-            >
-              {loadingAction === 'resume' ? <Loader2 className="size-3.5 animate-spin text-emerald-400" /> : <Play className="size-3.5 text-emerald-400 sm:mr-1.5" />}
-              <span className="inline">{t('detail.resume')}</span>
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 px-2.5 sm:px-3 text-xs"
-              onClick={() => handleAction('start')}
-              disabled={!!loadingAction}
-              title={t('detail.start')}
-            >
-              {loadingAction === 'start' ? <Loader2 className="size-3.5 animate-spin text-emerald-400" /> : <Play className="size-3.5 text-emerald-400 sm:mr-1.5" />}
-              <span className="inline">{t('detail.start')}</span>
-            </Button>
-          )}
-
+          <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
         </div>
       </div>
 
-      <div className="workspace-layout">
-        <section className="workspace-content">
-          <SectionNavigation label={t('console.navigation')} value={activeTab} onChange={selectSection} sections={[
-            ['overview', t('detail.tabOverview'), Activity],
-            ['config', t('detail.tabConfig'), Sliders],
-            ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
-            ['terminal', t('detail.tabTerminal'), Terminal],
-          ]} />
+      <section className="workspace-content">
           {/* Tab 1: Overview */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              {/* Creation Specs & OS Environment Metadata Card */}
-              <Card className="p-5 space-y-4">
-                <div className="border-b border-border pb-3">
-                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <span>📦 {t('detail.specsTitle')}</span>
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {t('detail.specsDesc')}
-                  </p>
-                </div>
-
-                <div className="instance-specs text-xs font-mono">
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.baseImage')}</span>
-                    <p className="text-foreground font-bold">
-                      {lxdItem.os_image || '—'}
-                    </p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.architecture')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.os_architecture || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.diskQuota')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.storagePool')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.storage_pool || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.networkBridge')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.network || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.preset')}</span>
-                    <p className="text-primary font-bold capitalize">{lxdItem.template_preset || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.timezone')}</span>
-                    <p className="text-foreground font-bold">{lxdItem.timezone || '—'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.nesting')}</span>
-                    <p className="text-emerald-400 font-bold">{lxdItem.nesting === true ? 'Enabled' : 'Disabled'}</p>
-                  </div>
-
-                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
-                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.createdAt')}</span>
-                    <p className="text-foreground font-bold">
-                      {lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString() : '—'}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
               <Card className="workspace-panel">
                 <h2>{t('detail.telemetry')}</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -687,29 +573,79 @@ export function LXDDetailPage() {
             </Card>
           </div>
 
-        </section>
-        <aside className="workspace-aside">
+        {activeTab === 'details' && <div className="workspace-layout">
+              {/* Creation Specs & OS Environment Metadata Card */}
+              <Card className="p-5 space-y-4">
+                <div className="border-b border-border pb-3">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <span>📦 {t('detail.specsTitle')}</span>
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {t('detail.specsDesc')}
+                  </p>
+                </div>
+
+                <div className="instance-specs text-xs font-mono">
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.baseImage')}</span>
+                    <p className="text-foreground font-bold">
+                      {lxdItem.os_image || '—'}
+                    </p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.architecture')}</span>
+                    <p className="text-foreground font-bold">{lxdItem.os_architecture || '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.diskQuota')}</span>
+                    <p className="text-foreground font-bold">{lxdItem.disk_gb ? `${lxdItem.disk_gb} GB` : '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.storagePool')}</span>
+                    <p className="text-foreground font-bold">{lxdItem.storage_pool || '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.networkBridge')}</span>
+                    <p className="text-foreground font-bold">{lxdItem.network || '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.preset')}</span>
+                    <p className="text-primary font-bold capitalize">{lxdItem.template_preset || '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.timezone')}</span>
+                    <p className="text-foreground font-bold">{lxdItem.timezone || '—'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.nesting')}</span>
+                    <p className="text-emerald-400 font-bold">{lxdItem.nesting === true ? 'Enabled' : 'Disabled'}</p>
+                  </div>
+
+                  <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
+                    <span className="text-[11px] text-muted-foreground uppercase">{t('detail.createdAt')}</span>
+                    <p className="text-foreground font-bold">
+                      {lxdItem.created_at ? new Date(lxdItem.created_at).toLocaleString() : '—'}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+
           <FactPanel title={t('console.instanceFacts')} facts={[
             [t('console.host'), targetNode?.name || nodeId],
             [t('detail.ipv4'), lxdItem.ipv4 || '—'],
             [t('detail.ramLimit'), lxdItem.ram_limit_mb ? `${lxdItem.ram_limit_mb} MB` : '—'],
             [t('detail.cpuAllocation'), lxdItem.cpu_cores || '—'],
             [t('detail.autostart'), configForm.autostart ? t('common.enabled') : t('common.disabled')],
-          ]}>
-          <Button
-            variant="destructive"
-            size="sm"
-            className="w-full"
-            onClick={promptDeleteLXD}
-            disabled={!!loadingAction}
-            title={t('detail.delete')}
-          >
-            {loadingAction === 'delete' ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5 sm:mr-1.5" />}
-            <span >{t('detail.delete')}</span>
-          </Button>
-          </FactPanel>
-        </aside>
-      </div>
+          ]} />
+        </div>}
+      </section>
 
       {/* Confirmation Modal */}
       <ConfirmDialog

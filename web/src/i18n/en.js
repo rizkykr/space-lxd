@@ -2,6 +2,9 @@
 export const en = {
   'console.loadError': 'Could not load this data.',
   'console.nodeNotFound': 'Node {name} was not found.',
+  'console.backToNodes': 'Back to Nodes',
+  'console.backToNode': 'Back to {name}',
+  'console.nodeActions': 'Node actions for {name}',
   'console.retry': 'Try again',
   'console.overviewNav': 'Overview',
   'console.nodeFacts': 'Node details',
@@ -33,7 +36,6 @@ export const en = {
   'console.actions': 'Actions',
   'console.instanceActions': 'Actions for {name}',
   'console.removeKey': 'Remove SSH key {name}',
-  'console.breadcrumb': 'Breadcrumb',
   'console.nodeInstances': 'Instances',
   'console.inventory': 'Workload inventory',
   'console.inventoryDescription': 'Find a container or virtual machine across your cluster.',
