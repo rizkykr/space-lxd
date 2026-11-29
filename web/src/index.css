@@ -438,6 +438,13 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 .refine-terminal-header h2 { font-size: .9rem; font-weight: 700; }
 .refine-terminal-header p { font-size: .78rem; color: hsl(var(--muted-foreground)); }
 .refine-topbar-tools, .refine-account-tools { display: flex; align-items: center; gap: .55rem; flex-shrink: 0; }
+.console-update-trigger { min-width: 44px; min-height: 44px; gap: .4rem; padding-inline: .7rem; border: 1px solid hsl(var(--border)); border-radius: .55rem; color: hsl(var(--primary)); }
+.console-update-trigger svg { width: 17px; height: 17px; flex: none; }
+.console-breadcrumb > span:not(:last-child) { flex: none; }
+@media (max-width: 22.5rem) {
+  .console-update-trigger { padding-inline: 0; }
+  .console-update-trigger > span { display: none; }
+}
 .refine-account-tools { border-inline-start: 1px solid hsl(var(--border)); padding-inline-start: .55rem; }
 .workspace-monitor.refine-monitor { grid-template-columns: minmax(0,1fr); }
 .refine-monitor-header { border: 0; border-bottom: 1px solid hsl(var(--border)); padding: 0 0 .75rem; }

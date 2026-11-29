@@ -574,8 +574,10 @@ deploy_master() (
     CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" 2>&1 | tee -a "$build_log" ||
       error "Build failed."
   else
-    run_progress "Building the UI and binaries" "$build_log" env CGO_ENABLED=0 bash "$stage/app/scripts/build.sh" ||
-      error "See the build log for details."
+    if ! run_progress "Building the UI and binaries" "$build_log" env CGO_ENABLED=0 bash "$stage/app/scripts/build.sh"; then
+      tail -n 15 "$build_log" >&2
+      error "Build failed. See the install log for details."
+    fi
   fi
   test -x "$stage/app/bin/lxd-manager-master" &&
     test -x "$stage/app/bin/lxd-manager-agent" &&
@@ -587,8 +589,10 @@ deploy_master() (
 
   step 4 "Deploy the application and configure login"
   install -d -m 0750 -o "$SPACE_USER" -g "$SPACE_USER" "$STATE_DIR"
-  credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")" ||
-    error "Could not initialize the admin account."
+  if [ "$updating" -eq 0 ]; then
+    credentials="$(umask 077; runuser -u "$SPACE_USER" -- "$stage/app/bin/lxd-manager-master" init-admin "$STATE_DIR/lxd-manager.db")" ||
+      error "Could not initialize the admin account."
+  fi
 
   if [ -d "$APP_DIR" ]; then
     mv -T -- "$APP_DIR" "$stage/previous"
@@ -720,12 +724,14 @@ enable_dashboard_update() (
 # Main execution
 main() {
   verbose=0
+  updating=0
   dashboard_updates=0
   for option in "$@"; do
     case "$option" in
       --verbose) verbose=1 ;;
+      --update) updating=1 ;;
       --enable-dashboard-updates) dashboard_updates=1 ;;
-      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--enable-dashboard-updates]\n'; return ;;
+      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--update] [--enable-dashboard-updates]\n'; return ;;
       *) error "Unknown option: $option. Run with --help." ;;
     esac
   done
@@ -741,14 +747,24 @@ main() {
   exec 9>/run/lock/space-lxd-install.lock
   flock -n 9 || error "Another Space LXD installation is in progress."
 
-  setup_service_user
-
-  step 2 "Prepare LXD networking and storage"
-  check_lxd
+  if [ "$updating" -eq 1 ]; then
+    [ -f "$APP_DIR/.space-lxd-managed" ] && [ -s "$STATE_DIR/lxd-manager.db" ] ||
+      error "Managed installation or database not found. Use the installer for a fresh installation."
+    info "Using the existing service account and database."
+    step 2 "Check the existing LXD socket"
+    LXD_SOCKET="$(detect_lxd_socket)"
+    [ -S "$LXD_SOCKET" ] || error "LXD socket is unavailable: $LXD_SOCKET"
+  else
+    setup_service_user
+    step 2 "Prepare LXD networking and storage"
+    check_lxd
+  fi
 
   step 3 "Fetch and build the application"
   deploy_master
-  if [ "$dashboard_updates" -eq 1 ]; then enable_dashboard_update; fi
+  if [ "$dashboard_updates" -eq 1 ] || [ -f /etc/sudoers.d/space-lxd-update ]; then
+    enable_dashboard_update
+  fi
 }
 
 main "$@"

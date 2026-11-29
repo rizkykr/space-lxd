@@ -229,19 +229,46 @@ try {
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
   await mobile.waitForURL('**/login');
   const update = await makePage({ width: 1440, height: 900 });
-  await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0' } }));
+  await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0', current_commit: '123abcd' } }));
   let statusChecks = 0;
+  let updateAttempts = 0;
   await update.route('**/api/system/update', route => {
-    if (route.request().method() === 'POST') return route.fulfill({ status: 202, json: { id: 'previous', state: 'failed' } });
+    if (route.request().method() === 'POST') {
+      updateAttempts += 1;
+      return route.fulfill({ status: 202, json: { id: 'previous', state: 'failed' } });
+    }
+    if (updateAttempts === 1) return route.fulfill({ json: { id: 'failed-run', state: 'failed', result: 'exit-code', log: 'FAIL Build failed' } });
     statusChecks += 1;
     if (statusChecks === 1) return route.fulfill({ json: { id: 'previous', state: 'failed' } });
     if (statusChecks === 2) return route.fulfill({ status: 503 });
-    return route.fulfill({ json: { id: 'current', state: 'succeeded' } });
+    return route.fulfill({ json: { id: 'current', state: 'succeeded', log: 'OK Starting the master and checking its API' } });
   });
   await update.goto(base);
-  await update.getByRole('banner').getByRole('button', { name: 'Update Available (abcdef0)' }).click();
-  await update.getByRole('button', { name: 'Update Now' }).click();
-  await update.getByRole('button', { name: 'Reloading...' }).waitFor();
+  const updateButton = update.getByRole('banner').getByRole('button', { name: 'Update Available (abcdef0)' });
+  const updateDialog = update.getByRole('dialog', { name: 'Space LXD System Auto-Update' });
+  for (const width of [320, 390, 1440]) {
+    await update.setViewportSize({ width, height: 900 });
+    await updateButton.waitFor();
+    assert.equal(await updateButton.getByText('Update', { exact: true }).isVisible(), width > 360);
+    assert.ok((await updateButton.boundingBox()).width >= 44, 'update touch target');
+    assert.equal(await update.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await updateButton.focus();
+    await update.keyboard.press('Enter');
+    await updateDialog.waitFor();
+    await update.keyboard.press('Escape');
+    await updateDialog.waitFor({ state: 'hidden' });
+    assert.equal(await updateButton.evaluate(el => el === document.activeElement), true);
+  }
+  await updateButton.click();
+  await updateDialog.getByText('Installed commit: 123abcd', { exact: false }).waitFor();
+  const runUpdate = updateDialog.getByRole('button', { name: 'Update Now' });
+  await runUpdate.click();
+  await updateDialog.getByText('FAIL Build failed', { exact: true }).waitFor();
+  await updateDialog.getByText(/host updater failed.*exit-code/).waitFor();
+  await runUpdate.click();
+  await updateDialog.getByText('OK Starting the master and checking its API', { exact: true }).waitFor();
+  await updateDialog.getByText('Update finished. The master API is ready.', { exact: true }).waitFor();
+  await update.getByRole('button', { name: 'Reload dashboard' }).waitFor();
   assert.equal(statusChecks, 3);
   await update.close();
 

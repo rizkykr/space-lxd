@@ -201,7 +201,7 @@ check_and_update() {
     [[ "$confirm" == [yY] ]] || return 0
   fi
   if [ -f "$ROOT_DIR/.space-lxd-managed" ]; then
-    "${git_cmd[@]}" show origin/main:install.sh | bash
+    "${git_cmd[@]}" show origin/main:install.sh | bash -s -- --update
   else
     run_logged 'Applying the update' "${git_cmd[@]}" merge --ff-only origin/main &&
       rebuild_app

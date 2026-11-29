@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { Button, Badge } from '../ui/primitives';
+import { Button } from '../ui/primitives';
 import {
   LogOut, ArrowUpCircle, CheckCircle2, Loader2, X,
   Sun, Moon, Monitor, Menu, ChevronDown, UserRound
@@ -12,6 +12,7 @@ import {
 } from '../ui/dropdown-menu';
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 
 export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
@@ -25,6 +26,14 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const [updating, setUpdating] = useState(false);
   const [updateLogs, setUpdateLogs] = useState([]);
   const [updateSuccess, setUpdateSuccess] = useState(false);
+  const updateLogRef = useRef(null);
+  const updateDialogRef = useRef(null);
+  const updateTriggerRef = useRef(null);
+  useFocusTrap(updateDialogRef, showUpdateModal, updateTriggerRef);
+  useEffect(() => {
+    const log = updateLogRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [updateLogs]);
 
   useEffect(() => {
     fetchVersionInfo();
@@ -55,19 +64,25 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
 
       if (res.status === 202) {
         const previous = await res.json();
-        setUpdateLogs(prev => [...prev, t('header.updateQueued')]);
-        const deadline = Date.now() + 16 * 60_000;
+        const queued = t('header.updateQueued');
+        setUpdateLogs([queued]);
+        const deadline = Date.now() + 31 * 60_000;
         let complete = false;
         while (Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 2000));
           // The API is briefly unavailable while the updater restarts the master.
-          const statusResponse = await fetch('/api/system/update', { cache: 'no-store' }).catch(() => null);
+          const statusResponse = await fetch('/api/system/update', { cache: 'no-store', signal: AbortSignal.timeout(10000) }).catch(() => null);
           if (statusResponse?.status === 401 || statusResponse?.status === 403) throw new Error(t('header.updateSession'));
           if (!statusResponse?.ok) continue;
           const status = await statusResponse.json().catch(() => null);
           if (!status?.id || status.id === previous.id) continue;
-          if (status.state === 'failed') throw new Error(t('header.updateServiceFailed'));
+          if (status.log) setUpdateLogs([queued, ...status.log.split('\n')]);
+          if (status.state === 'failed') {
+            const reason = status.result ? ` (${status.result})` : '';
+            throw new Error(`${t('header.updateServiceFailed')}${reason}`);
+          }
           if (status.state === 'succeeded') {
+            setUpdateLogs(prev => [...prev, t('header.updateVerified')]);
             complete = true;
             break;
           }
@@ -97,7 +112,6 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
       }
 
       setUpdateSuccess(true);
-      setTimeout(() => window.location.reload(), 1500);
     } catch (e) {
       setUpdateLogs((prev) => [...prev, `❌ Error: ${e.message}`]);
       setUpdateSuccess(false);
@@ -144,34 +158,32 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
             </span>
           </div>
 
-          {versionInfo?.has_update && (
-            <button
-              onClick={() => setShowUpdateModal(true)}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-medium text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-full hover:bg-amber-500/20 transition-all truncate shrink-0 ml-2"
-            >
-              <ArrowUpCircle className="size-3.5 shrink-0" />
-              <span>{t('header.updateAvailable', { v: versionInfo.latest_commit })}</span>
-            </button>
-          )}
         </div>
 
-        {/* Right Side: Theme Dropdown, Refresh, User & Logout */}
         <div className="refine-topbar-tools">
           {versionInfo?.has_update && (
-            <button
-              onClick={() => setShowUpdateModal(true)}
-              className="sm:hidden p-1.5 text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 transition-all"
-              title={t('header.updateAvailable', { v: versionInfo.latest_commit })}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="console-update-trigger"
+              aria-label={t('header.updateAvailable', { v: versionInfo.latest_commit })}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                updateTriggerRef.current = event.currentTarget;
+                setShowUpdateModal(true);
+              }}
             >
-              <ArrowUpCircle className="size-4" />
-            </button>
+              <ArrowUpCircle aria-hidden="true" />
+              <span>{t('header.updateLabel')}</span>
+            </Button>
           )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="account-trigger" aria-label={t('console.accountMenu')}>
                 <Avatar><AvatarFallback>{username.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
-                <span className="hidden sm:inline">{username}</span>
+                <span className="hidden max-w-28 truncate sm:inline">{username}</span>
                 <ChevronDown data-icon="inline-end" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
@@ -201,22 +213,33 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
       {/* Auto-Update Modal */}
       {showUpdateModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="console-dialog bg-card border border-border rounded-xl p-6 max-w-lg w-full flex flex-col gap-4 relative">
+          <div
+            ref={updateDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="system-update-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !updating) setShowUpdateModal(false);
+            }}
+            className="console-dialog bg-card border border-border rounded-xl p-4 sm:p-6 max-w-lg w-full flex flex-col gap-4 relative"
+          >
             <button
               onClick={() => !updating && setShowUpdateModal(false)}
               disabled={updating}
-              className="absolute top-4 right-4 text-muted-foreground hover:text-foreground disabled:opacity-50"
+              aria-label={t('common.close')}
+              className="absolute top-2 right-2 grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
               <X className="size-4" />
             </button>
 
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <div className="flex items-center gap-3 pe-10">
+              <div className="size-10 shrink-0 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
                 <ArrowUpCircle className="size-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-lg text-foreground">{t('header.autoUpdate')}</h3>
+                <h3 id="system-update-title" className="font-semibold text-lg text-foreground">{t('header.autoUpdate')}</h3>
                 <p className="text-xs text-muted-foreground font-mono">
+                  {versionInfo?.current_commit && <>{t('header.installedCommit', { v: versionInfo.current_commit })}<br /></>}
                   {t('header.latestCommit', { v: versionInfo?.latest_commit || 'main' })}
                 </p>
               </div>
@@ -230,16 +253,16 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
             )}
 
             {updateLogs.length > 0 && (
-              <div className="bg-black/80 rounded-lg p-3 border border-border font-mono text-xs h-40 overflow-y-auto space-y-1 text-zinc-300">
+              <div ref={updateLogRef} className="bg-black/80 rounded-lg p-3 border border-border font-mono text-xs max-h-[38dvh] min-h-24 overflow-y-auto text-zinc-300">
                 {updateLogs.map((log, idx) => (
-                  <div key={idx} className="leading-relaxed">
+                  <div key={idx} className="leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                     {log}
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -252,9 +275,9 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               <Button
                 variant="default"
                 size="sm"
-                onClick={handleStartUpdate}
-                disabled={updating || updateSuccess}
-                className="bg-amber-500 hover:bg-amber-600 text-black font-semibold"
+                onClick={updateSuccess ? () => window.location.reload() : handleStartUpdate}
+                disabled={updating}
+                className="min-h-11"
               >
                 {updating ? (
                   <>
@@ -263,8 +286,8 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
                   </>
                 ) : updateSuccess ? (
                   <>
-                    <CheckCircle2 className="size-3.5 mr-1.5 text-emerald-950" />
-                    <span>{t('header.reloading')}</span>
+                    <CheckCircle2 className="size-3.5" />
+                    <span>{t('header.reloadDashboard')}</span>
                   </>
                 ) : (
                   <>

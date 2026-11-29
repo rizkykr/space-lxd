@@ -7,7 +7,8 @@ Wants=network-online.target
 Type=oneshot
 StateDirectory=space-lxd-update
 StateDirectoryMode=0755
-TimeoutStartSec=15min
-ExecStartPre=/bin/bash /opt/space-lxd/scripts/dashboard-update.sh running
-ExecStart=/usr/local/bin/space-lxd update -y
-ExecStopPost=/bin/bash -c 'if [ "$$SERVICE_RESULT" = success ]; then result=succeeded; else result=failed; fi; exec /bin/bash /opt/space-lxd/scripts/dashboard-update.sh "$$result"'
+TimeoutStartSec=30min
+Environment=PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+WorkingDirectory=/opt
+ExecStart=/bin/bash /opt/space-lxd/scripts/dashboard-update.sh run
+ExecStopPost=/bin/bash -c 'if [ "$$SERVICE_RESULT" = success ]; then result=succeeded; else result=failed; fi; exec /bin/bash /opt/space-lxd/scripts/dashboard-update.sh "$$result" "$$SERVICE_RESULT"'
