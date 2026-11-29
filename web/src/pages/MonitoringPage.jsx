@@ -17,6 +17,7 @@ export function MonitoringPage() {
   const [selectedNodeId, setSelectedNodeId] = useState('all');
   const [expandedNodes, setExpandedNodes] = useState({});
   const [activeTerminalTarget, setActiveTerminalTarget] = useState(null);
+  const terminalOpener = useRef(null);
 
   const [cpuHistory, setCpuHistory] = useState({});
   const [ramHistory, setRamHistory] = useState({});
@@ -190,7 +191,7 @@ export function MonitoringPage() {
                                 <td className="workspace-workload-extra font-mono">{lxd.ipv4 || '—'}</td>
                                 <td className="workspace-workload-extra font-mono">{lxd.ram_used_mb ? `${lxd.ram_used_mb} MB` : '—'}</td>
                                 <td className="workspace-workload-menu">
-                                  <EntityMenu label={t('console.instanceActions', { name: lxd.name })}>
+                                  <EntityMenu onOpen={button => { terminalOpener.current = button; }} label={t('console.instanceActions', { name: lxd.name })}>
                                     {isRunning && <DropdownMenuItem onSelect={() => setActiveTerminalTarget({ ...lxd, node_id: node.id, node_name: node.name })}>
                                       <Terminal aria-hidden="true" />{t('mon.terminal')}
                                     </DropdownMenuItem>}
@@ -215,7 +216,7 @@ export function MonitoringPage() {
       </div>
 
       {activeTerminalTarget && (
-        <TerminalModal target={activeTerminalTarget} onClose={() => setActiveTerminalTarget(null)} />
+        <TerminalModal returnFocus={terminalOpener} target={activeTerminalTarget} onClose={() => setActiveTerminalTarget(null)} />
       )}
     </div>
   );

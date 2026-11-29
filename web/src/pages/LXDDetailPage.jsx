@@ -328,27 +328,30 @@ export function LXDDetailPage() {
                 ['details', t('console.instanceFacts'), Info],
                 ['config', t('detail.tabConfig'), Sliders],
                 ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
-                ['terminal', t('detail.tabTerminal'), Terminal],
               ].map(([key, label, Icon]) => (
                 <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
+            <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
+              <Trash2 aria-hidden="true" />{t('detail.delete')}
+            </DropdownMenuItem>
+          </EntityMenu>
+        </div>
+        <div role="group" aria-label={t('console.actions')} className="flex w-full flex-wrap items-center gap-2">
             {(isRunning ? [
               ['stop', t('detail.stop'), Square],
               ['restart', t('detail.restart'), RotateCcw],
               ['pause', t('detail.freeze'), Square],
             ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
               .map(([action, label, Icon]) => (
-                <DropdownMenuItem key={action} disabled={Boolean(loadingAction)} onSelect={() => handleAction(action)}>
-                  <Icon aria-hidden="true" />{label}
-                </DropdownMenuItem>
+                <Button type="button" variant="outline" size="sm" className="min-h-11" key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
+                  {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}{label}
+                </Button>
               ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
-              <Trash2 aria-hidden="true" />{t('detail.delete')}
-            </DropdownMenuItem>
-          </EntityMenu>
+          <Button type="button" size="sm" className="min-h-11" onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
+            <Terminal className="size-4" aria-hidden="true" />{t('console.terminalAction')}
+          </Button>
         </div>
       </div>
 

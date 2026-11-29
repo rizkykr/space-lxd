@@ -33,6 +33,7 @@ export const id = {
   'console.overviewDescription': 'Pantau host dan kelola kontainer serta mesin virtual dari satu dasbor.',
   'console.connected': 'Koneksi aktif',
   'console.disconnected': 'Menunggu koneksi klaster',
+  'console.terminalAction': 'Terminal',
   'console.actions': 'Tindakan',
   'console.instanceActions': 'Tindakan untuk {name}',
   'console.removeKey': 'Hapus kunci SSH {name}',

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, ChevronDown, Ellipsis, Loader2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './dropdown-menu';
@@ -9,10 +10,11 @@ export function EntityBackLink({ to, params, children }) {
   </Link>;
 }
 
-export function EntityMenu({ label, children, loading = false }) {
-  return <DropdownMenu>
+export function EntityMenu({ label, children, loading = false, onOpen }) {
+  const trigger = useRef(null);
+  return <DropdownMenu onOpenChange={open => { if (open) onOpen?.(trigger.current); }}>
     <DropdownMenuTrigger asChild>
-      <Button type="button" variant="ghost" size="icon" className="entity-edit entity-menu-trigger" aria-label={label} aria-busy={loading}>
+      <Button ref={trigger} type="button" variant="ghost" size="icon" className="entity-edit entity-menu-trigger" aria-label={label} aria-busy={loading}>
         {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Ellipsis className="size-4" aria-hidden="true" />}
       </Button>
     </DropdownMenuTrigger>

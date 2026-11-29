@@ -53,7 +53,7 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
     if (url.pathname === '/api/settings') return route.fulfill({ json: {} });
     if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
-    return route.fulfill({ path: url.pathname.startsWith('/assets/') ? join(entry, url.pathname) : join(entry, 'index.html') });
+    return route.fulfill({ path: (url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js') ? join(entry, url.pathname) : join(entry, 'index.html') });
   });
   return page;
 }
@@ -129,9 +129,26 @@ try {
   await account.click();
   await mobile.getByRole('menuitemradio', { name: 'Light Mode' }).click();
   assert.equal(await mobile.locator('html').evaluate(el => el.classList.contains('dark')), false);
+  assert.equal(await mobile.locator('meta[name="color-scheme"]').getAttribute('content'), 'light');
+  await account.click();
+  await mobile.getByRole('menuitemradio', { name: 'System (Default)' }).click();
+  assert.equal(await mobile.locator('meta[name="color-scheme"]').getAttribute('content'), 'light dark');
+  await mobile.emulateMedia({ colorScheme: 'dark' });
+  await mobile.waitForFunction(() => document.documentElement.classList.contains('dark'));
 
   await desktop.goto(base + '/lxds/local-master/web-prod');
   await desktop.getByText('128 MB', { exact: true }).waitFor();
+  const instanceActions = desktop.getByRole('group', { name: 'Actions', exact: true });
+  for (const name of ['Stop', 'Restart', 'Freeze / Pause', 'Terminal']) {
+    await instanceActions.getByRole('button', { name, exact: true }).waitFor();
+  }
+  const stopRequest = desktop.waitForRequest(request =>
+    request.url().endsWith('/api/nodes/local-master/action') && request.postDataJSON()?.action === 'stop');
+  await instanceActions.getByRole('button', { name: 'Stop', exact: true }).click();
+  assert.equal((await stopRequest).postDataJSON().name, 'web-prod');
+  await instanceActions.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await desktop.locator('.xterm').waitFor();
+  await instanceActions.getByRole('button', { name: 'Terminal', exact: true }).click();
   const updated = structuredClone(sample);
   updated[0].instances[0].ram_used_mb = 256;
   updated[0].instances[0].telemetry = { sampled_at_ms: 3000, pid: 42, cpu_usage_ns: 1e9, rx_bytes: 4e6, tx_bytes: 1.5e6 };
@@ -188,6 +205,15 @@ try {
     await page.keyboard.press('Enter');
     await page.getByRole('menuitem', { name: 'Stop' }).waitFor();
     await page.keyboard.press('Escape');
+    assert.equal(await rowActions.evaluate(el => el === document.activeElement), true);
+    await rowActions.click();
+    await page.getByRole('menuitem', { name: 'Terminal Shell' }).click();
+    const terminalDialog = page.getByRole('dialog', { name: 'web-prod' });
+    await terminalDialog.waitFor();
+    assert.equal(await terminalDialog.evaluate(el => el.matches(':modal')), true);
+    await terminalDialog.getByRole('button', { name: 'Close', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await terminalDialog.waitFor({ state: 'hidden' });
     assert.equal(await rowActions.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
     const nodeMenu = `Node actions for ${masterName}`;

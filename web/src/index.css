@@ -5,7 +5,7 @@
 
 @layer base {
   :root {
-    color-scheme: light;
+    color-scheme: light dark;
     --background: 72 20% 95%;
     --foreground: 153 18% 13%;
     --card: 0 0% 100%;
@@ -28,8 +28,10 @@
     --radius: .7rem;
   }
 
+  :root:has(meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  :root:has(meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+
   .dark {
-    color-scheme: dark;
     --background: 155 15% 9%;
     --foreground: 132 19% 94%;
     --card: 153 13% 13%;
@@ -511,4 +513,14 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
   .console-summary-metrics .console-metric p { font-size: .72rem; overflow-wrap: anywhere; }
   .console-summary-metrics .console-metric strong { font-size: 1.35rem; }
   .console-summary-metrics .console-metric-icon { display: none; }
+}
+
+.native-dialog:modal {
+  margin: auto;
+  overscroll-behavior: contain;
+}
+.native-dialog::backdrop {
+  background: #101a149e;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }

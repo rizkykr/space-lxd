@@ -33,6 +33,7 @@ export const en = {
   'console.overviewDescription': 'Monitor your hosts and manage containers and virtual machines from one workspace.',
   'console.connected': 'Live connection',
   'console.disconnected': 'Waiting for cluster connection',
+  'console.terminalAction': 'Terminal',
   'console.actions': 'Actions',
   'console.instanceActions': 'Actions for {name}',
   'console.removeKey': 'Remove SSH key {name}',

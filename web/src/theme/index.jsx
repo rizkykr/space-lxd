@@ -4,56 +4,50 @@ const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
-    return localStorage.getItem('lxd_theme') || 'system';
+    try {
+      return localStorage.getItem('lxd_theme') || 'system';
+    } catch {
+      return 'system';
+    }
   });
 
-  const [resolvedTheme, setResolvedTheme] = useState('dark');
+  const [resolvedTheme, setResolvedTheme] = useState(() =>
+    document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+  );
 
   useEffect(() => {
-    const root = document.documentElement;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-
-    const applyTheme = (currentTheme) => {
-      let isDark = false;
-      if (currentTheme === 'system') {
-        isDark = mediaQuery.matches;
-      } else if (currentTheme === 'dark') {
-        isDark = true;
-      } else {
-        isDark = false;
-      }
-
-      setResolvedTheme(isDark ? 'dark' : 'light');
-
-      if (isDark) {
-        root.classList.add('dark');
-        root.classList.remove('light');
-        root.setAttribute('data-theme', 'dark');
-      } else {
-        root.classList.remove('dark');
-        root.classList.add('light');
-        root.setAttribute('data-theme', 'light');
-      }
+    const applyTheme = () => {
+      const override = theme === 'dark' || theme === 'light' ? theme : null;
+      const dark = override ? override === 'dark' : mediaQuery.matches;
+      const resolved = dark ? 'dark' : 'light';
+      document.querySelector('meta[name="color-scheme"]').content = override ?? 'light dark';
+      document.documentElement.classList.toggle('dark', dark);
+      setResolvedTheme(resolved);
     };
 
-    applyTheme(theme);
-
-    const listener = () => {
-      if (theme === 'system') {
-        applyTheme('system');
-      }
-    };
-
-    mediaQuery.addEventListener('change', listener);
-    return () => mediaQuery.removeEventListener('change', listener);
+    applyTheme();
+    mediaQuery.addEventListener('change', applyTheme);
+    return () => mediaQuery.removeEventListener('change', applyTheme);
   }, [theme]);
+
+  useEffect(() => {
+    const syncTheme = (event) => {
+      if (event.key === 'lxd_theme' || event.key === null) setThemeState(event.newValue || 'system');
+    };
+    window.addEventListener('storage', syncTheme);
+    return () => window.removeEventListener('storage', syncTheme);
+  }, []);
 
   const setTheme = (newTheme) => {
     setThemeState(newTheme);
-    localStorage.setItem('lxd_theme', newTheme);
-
-    // Sync theme to backend database in background if authenticated
-    const token = localStorage.getItem('lxd_token');
+    let token;
+    try {
+      localStorage.setItem('lxd_theme', newTheme);
+      token = localStorage.getItem('lxd_token');
+    } catch {
+      return;
+    }
     if (token) {
       fetch('/api/settings', {
         method: 'POST',
