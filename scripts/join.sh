@@ -6,8 +6,23 @@
 
 set -e
 
-# minimal JSON string escaper (no external jq)
-json_str() { printf "%s" "$1" | sed "s/\\/\\\\/g; s/\"/\\\"/g; s/\r//g; s/\n/ /g"; }
+json_str() {
+  local LC_ALL=C value="$1" control escaped
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  while [[ $value =~ [$'\001'-$'\037'] ]]; do
+    control="${BASH_REMATCH[0]}"
+    printf -v escaped '\\u%04x' "'$control"
+    value=${value//"$control"/"$escaped"}
+  done
+  printf '%s' "$value"
+}
+
+registration_payload() {
+  printf '{"token":"%s","node_id":"%s","node_name":"%s","custom_ip_domain":"%s","ssh_pubkey":"%s"}' \
+    "$(json_str "$TOKEN")" "$(json_str "$NODE_ID")" "$(json_str "$NODE_NAME")" \
+    "$(json_str "$CUSTOM_IP_DOMAIN")" "$(json_str "$SSH_PUBKEY_CONTENT")"
+}
 
 R=$'\033[0m'; BD=$'\033[1m'
 GRN=$'\033[38;5;42m'; CYN=$'\033[38;5;45m'; YLW=$'\033[38;5;220m'
@@ -416,7 +431,7 @@ CUSTOM_IP_DOMAIN="${TAILSCALE_HOST:-$TAILSCALE_IP}"
 # ── Step 1: Verification & Token Exchange (auto-probe reachable master) ────────
 echo "${DIM}[3/6] Verifikasi registrasi token dengan Master...${R}"
 
-# Candidate master URLs: --master first, then --endpoints, then this node's Tailscale endpoints
+# Candidate master URLs come from --master and --endpoints.
 CANDIDATES=()
 [ -n "$MASTER_URL" ] && CANDIDATES+=("$MASTER_URL")
 if [ -n "$ENDPOINTS" ]; then
@@ -426,8 +441,6 @@ if [ -n "$ENDPOINTS" ]; then
     [ -n "$EP" ] && CANDIDATES+=("$EP")
   done
 fi
-[ -n "$TAILSCALE_HOST" ] && CANDIDATES+=("http://${TAILSCALE_HOST}:9090")
-[ -n "$TAILSCALE_IP" ] && CANDIDATES+=("http://${TAILSCALE_IP}:9090")
 
 # Deduplicate (strip trailing slashes)
 declare -A SEEN=()
@@ -443,20 +456,20 @@ done
 # Sertakan public key saat registrasi agar Master bisa catat untuk SSH
 SSH_PUBKEY_CONTENT=$(cat "${SSH_KEY}.pub" 2>/dev/null || echo "")
 
+REG_PAYLOAD="$(registration_payload)"
 REG_RESP=""
 REG_MASTER=""
 for CAND in "${DEDUPED[@]}"; do
   echo "${DIM}  → Mencoba Master: ${CAND}${R}"
-  REG_RESP=$(curl -s -f -m 8 -X POST "${CAND}/api/nodes/register" \
-    -H "Content-Type: application/json" \
-    -d "{\"token\":\"$(json_str "$TOKEN")\",\"node_id\":\"$(json_str "$NODE_ID")\",\"node_name\":\"$(json_str "$NODE_NAME")\",\"custom_ip_domain\":\"$(json_str "$CUSTOM_IP_DOMAIN")\",\"ssh_pubkey\":\"$(json_str "$SSH_PUBKEY_CONTENT")\"}" || echo "")
-  if [ -n "$REG_RESP" ]; then
+  if REG_RESP=$(curl -fsS -m 8 -X POST "${CAND}/api/nodes/register" \
+    -H "Content-Type: application/json" --data-binary "$REG_PAYLOAD") && [[ -n "$REG_RESP" ]]; then
     REG_MASTER="$CAND"
     break
   fi
 done
+unset REG_PAYLOAD
 
-if [[ -z "$REG_RESP" ]]; then
+if [[ -z "$REG_MASTER" ]]; then
   echo "${RED}✗ Registrasi gagal di semua endpoint Master.${R}"
   echo "  Endpoint yang dicoba: ${DEDUPED[*]}"
   echo "  Pastikan token valid dan salah satu endpoint dapat dijangkau node ini."
