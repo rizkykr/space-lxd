@@ -16,6 +16,8 @@ import (
 // WSReadLimit caps a single websocket message size.
 const WSReadLimit = 4 << 20 // 4 MiB
 
+const TerminalBinaryOutput = "binary"
+
 type MessageType string
 
 const (
@@ -94,10 +96,11 @@ type termSession struct {
 	mu     sync.Mutex // gorilla: one concurrent writer
 }
 
-func (t *termSession) write(msg []byte) error {
+func (t *termSession) write(kind int, msg []byte) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.conn.WriteMessage(websocket.TextMessage, msg)
+	_ = t.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	return t.conn.WriteMessage(kind, msg)
 }
 
 type Hub struct {
@@ -272,12 +275,17 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 			if msg.Type == MsgTermClose {
 				term.conn.Close()
 				h.termSessions.Delete(msg.ReqID)
+			} else if msg.Action == TerminalBinaryOutput {
+				var decodedData []byte
+				if err := json.Unmarshal(msg.Payload, &decodedData); err == nil {
+					_ = term.write(websocket.BinaryMessage, decodedData)
+				}
 			} else {
 				var decodedData string
 				if err := json.Unmarshal(msg.Payload, &decodedData); err == nil {
-					_ = term.write([]byte(decodedData))
+					_ = term.write(websocket.TextMessage, []byte(decodedData))
 				} else {
-					_ = term.write(msg.Payload)
+					_ = term.write(websocket.TextMessage, msg.Payload)
 				}
 			}
 		}

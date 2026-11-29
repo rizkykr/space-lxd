@@ -272,6 +272,46 @@ try {
   assert.equal(statusChecks, 3);
   await update.close();
 
+  const terminalPage = await makePage({ width: 390, height: 760 }, { theme: 'dark' });
+  const resize = Promise.withResolvers();
+  let terminalURL;
+  let terminalSocket;
+  const transcript = 'StartOutput:' + 'x'.repeat(180) + ':EndOutput';
+  await terminalPage.routeWebSocket('**/ws/node-terminal?*', socket => {
+    terminalSocket = socket;
+    terminalURL = new URL(socket.url());
+    socket.onMessage(data => {
+      if (Buffer.isBuffer(data)) resize.resolve([data.readUInt16BE(0), data.readUInt16BE(2)]);
+    });
+    const unicode = Buffer.from('✓');
+    socket.send(Buffer.concat([Buffer.from('user$ command\r\n' + transcript + '\r\nUnicode '), unicode.subarray(0, 1)]));
+    socket.send(Buffer.concat([unicode.subarray(1), Buffer.from('\r\nuser$ next-command\r\n')]));
+  });
+  await terminalPage.goto(base + '/nodes/local-master');
+  await terminalPage.getByRole('button', { name: 'Host Terminal', exact: true }).click();
+  await terminalPage.waitForFunction(expected => {
+    const rows = document.querySelector('.xterm-rows');
+    return rows?.textContent.includes(expected) && rows.textContent.includes('Unicode ✓') && rows.textContent.includes('user$ next-command');
+  }, transcript);
+  const initialCols = Number(terminalURL.searchParams.get('cols'));
+  const initialRows = Number(terminalURL.searchParams.get('rows'));
+  assert.ok(initialCols > 10 && initialCols < 80);
+  assert.ok(initialRows > 8);
+  assert.equal(await terminalPage.locator('.xterm-rows > div').count(), initialRows);
+  await terminalPage.setViewportSize({ width: 720, height: 760 });
+  const [nextCols] = await Promise.race([
+    resize.promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('Terminal did not send a resize frame')), 5000).unref()),
+  ]);
+  assert.ok(nextCols > initialCols, 'wider terminal must request more PTY columns');
+  await terminalPage.waitForFunction(expected => document.querySelector('.xterm-rows')?.textContent.includes(expected), transcript);
+  terminalSocket.send(Buffer.from(Array.from({ length: 1200 }, (_, index) => `Output line ${index + 1}\r\n`).join('')));
+  await terminalPage.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Output line 1200'));
+  assert.ok(await terminalPage.locator('.xterm-rows > div').count() < 100, 'scrollback should not create DOM rows');
+  await terminalPage.locator('.xterm-viewport').evaluate(viewport => { viewport.scrollTop = 0; });
+  await terminalPage.waitForFunction(expected => document.querySelector('.xterm-rows')?.textContent.includes(expected), transcript);
+  await terminalPage.close();
+
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');
   await login.locator('#login-password').waitFor();

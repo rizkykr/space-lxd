@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/creack/pty"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/gorilla/websocket"
@@ -1437,6 +1436,13 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
+	conn.SetReadLimit(ws.WSReadLimit)
+	size := ws.ParseTerminalSize(r.URL.Query().Get("cols"), r.URL.Query().Get("rows"))
+	binaryOutput := r.URL.Query().Has("cols") && r.URL.Query().Has("rows")
+	var sizePayload json.RawMessage
+	if binaryOutput {
+		sizePayload, _ = json.Marshal(size)
+	}
 
 	instName := r.URL.Query().Get("name")
 	nodeID := r.URL.Query().Get("nodeId")
@@ -1480,10 +1486,11 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 
 		// 1. Send TERM_OPEN to Worker Agent over Agent WebSocket
 		openMsg := ws.WSMessage{
-			Type:   ws.MsgTermOpen,
-			NodeID: nodeID,
-			ReqID:  sessionID,
-			Action: instName,
+			Type:    ws.MsgTermOpen,
+			NodeID:  nodeID,
+			ReqID:   sessionID,
+			Action:  instName,
+			Payload: sizePayload,
 		}
 
 		if err := s.hub.SendWSMessage(nodeID, openMsg); err != nil {
@@ -1513,40 +1520,12 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 			cmd = exec.CommandContext(ctxSSH, "ssh", sshOpts...)
 			cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
-			ptmx, ptyErr := pty.Start(cmd)
+			ptmx, ptyErr := startTerminal(cmd, size)
 			if ptyErr != nil {
 				_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\r\nFailed to start terminal: %v\r\n", ptyErr)))
 				return
 			}
-			defer func() {
-				_ = ptmx.Close()
-				if cmd.Process != nil {
-					_ = cmd.Process.Kill()
-				}
-			}()
-
-			var wsMu sync.Mutex
-			done := make(chan struct{})
-			go func() {
-				buf := make([]byte, 4096)
-				for {
-					n, err := ptmx.Read(buf)
-					if err != nil {
-						break
-					}
-					wsMu.Lock()
-					_ = conn.WriteMessage(websocket.TextMessage, buf[:n])
-					wsMu.Unlock()
-				}
-			}()
-			for {
-				_, msg, err := conn.ReadMessage()
-				if err != nil {
-					break
-				}
-				_, _ = ptmx.Write(msg)
-			}
-			close(done)
+			bridgeTerminal(conn, ptmx, cmd, binaryOutput)
 			return
 		}
 
@@ -1560,20 +1539,7 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 			_ = s.hub.SendWSMessage(nodeID, closeMsg)
 		}()
 
-		for {
-			_, msg, err := conn.ReadMessage()
-			if err != nil {
-				break
-			}
-			payload, _ := json.Marshal(msg)
-			dataMsg := ws.WSMessage{
-				Type:    ws.MsgTermData,
-				NodeID:  nodeID,
-				ReqID:   sessionID,
-				Payload: payload,
-			}
-			_ = s.hub.SendWSMessage(nodeID, dataMsg)
-		}
+		s.relayTerminalInput(conn, nodeID, sessionID)
 		return
 	}
 
@@ -1584,12 +1550,12 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 	cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "/bin/sh", "-c", shellScript)
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
-	ptmx, err := pty.Start(cmd)
+	ptmx, err := startTerminal(cmd, size)
 	if err != nil {
 		// Fallback to simple sh if needed
 		cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "sh")
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-		ptmx, err = pty.Start(cmd)
+		ptmx, err = startTerminal(cmd, size)
 	}
 
 	if err != nil {
@@ -1597,69 +1563,7 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defer func() {
-		_ = ptmx.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	}()
-
-	// Use a mutex to protect concurrent WebSocket writes
-	var wsMu sync.Mutex
-
-	// Configure WebSocket keepalive: ping every 25s, timeout after 60s
-	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		return nil
-	})
-
-	// Goroutine: send ping frames every 25 seconds
-	done := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(25 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				wsMu.Lock()
-				err := conn.WriteMessage(websocket.PingMessage, nil)
-				wsMu.Unlock()
-				if err != nil {
-					return
-				}
-			case <-done:
-				return
-			}
-		}
-	}()
-
-	// Pipe PTY stdout -> WebSocket client
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := ptmx.Read(buf)
-			if err != nil {
-				break
-			}
-			wsMu.Lock()
-			writeErr := conn.WriteMessage(websocket.TextMessage, buf[:n])
-			wsMu.Unlock()
-			if writeErr != nil {
-				break
-			}
-		}
-	}()
-
-	// Pipe WebSocket stdin -> PTY stdin
-	for {
-		_, msg, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
-		_, _ = ptmx.Write(msg)
-	}
-	close(done)
+	bridgeTerminal(conn, ptmx, cmd, binaryOutput)
 }
 
 // handleWSNodeTerminal opens a PTY shell on the host node.
@@ -1672,6 +1576,13 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
+	conn.SetReadLimit(ws.WSReadLimit)
+	size := ws.ParseTerminalSize(r.URL.Query().Get("cols"), r.URL.Query().Get("rows"))
+	binaryOutput := r.URL.Query().Has("cols") && r.URL.Query().Has("rows")
+	var sizePayload json.RawMessage
+	if binaryOutput {
+		sizePayload, _ = json.Marshal(size)
+	}
 
 	nodeID := r.URL.Query().Get("nodeId")
 
@@ -1700,9 +1611,10 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 		defer s.hub.UnregisterTermSession(sessionID)
 
 		openMsg := ws.WSMessage{
-			Type:   ws.MsgHostTermOpen,
-			NodeID: nodeID,
-			ReqID:  sessionID,
+			Type:    ws.MsgHostTermOpen,
+			Payload: sizePayload,
+			NodeID:  nodeID,
+			ReqID:   sessionID,
 		}
 
 		if err := s.hub.SendWSMessage(nodeID, openMsg); err != nil {
@@ -1719,20 +1631,7 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 			_ = s.hub.SendWSMessage(nodeID, closeMsg)
 		}()
 
-		for {
-			_, msg, err := conn.ReadMessage()
-			if err != nil {
-				break
-			}
-			payload, _ := json.Marshal(msg)
-			dataMsg := ws.WSMessage{
-				Type:    ws.MsgTermData,
-				NodeID:  nodeID,
-				ReqID:   sessionID,
-				Payload: payload,
-			}
-			_ = s.hub.SendWSMessage(nodeID, dataMsg)
-		}
+		s.relayTerminalInput(conn, nodeID, sessionID)
 		return
 	}
 
@@ -1741,73 +1640,17 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	defer cancelHost()
 	cmd := exec.CommandContext(ctxHost, "bash")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-	ptmx, err := pty.Start(cmd)
+	ptmx, err := startTerminal(cmd, size)
 	if err != nil {
 		cmd = exec.CommandContext(ctxHost, "sh")
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-		ptmx, err = pty.Start(cmd)
+		ptmx, err = startTerminal(cmd, size)
 	}
 	if err != nil {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\r\nFailed to start host terminal: %v\r\n", err)))
 		return
 	}
-	defer func() {
-		_ = ptmx.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-	}()
-
-	var wsMu sync.Mutex
-	conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		return nil
-	})
-
-	done := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(25 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				wsMu.Lock()
-				err := conn.WriteMessage(websocket.PingMessage, nil)
-				wsMu.Unlock()
-				if err != nil {
-					return
-				}
-			case <-done:
-				return
-			}
-		}
-	}()
-
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := ptmx.Read(buf)
-			if err != nil {
-				break
-			}
-			wsMu.Lock()
-			writeErr := conn.WriteMessage(websocket.TextMessage, buf[:n])
-			wsMu.Unlock()
-			if writeErr != nil {
-				break
-			}
-		}
-	}()
-
-	for {
-		_, msg, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
-		_, _ = ptmx.Write(msg)
-	}
-	close(done)
+	bridgeTerminal(conn, ptmx, cmd, binaryOutput)
 }
 
 func (s *Server) handleServeJoinScript(w http.ResponseWriter, r *http.Request) {

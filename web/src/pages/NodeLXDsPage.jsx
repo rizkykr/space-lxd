@@ -405,7 +405,7 @@ export function NodeLXDsPage() {
                 <Terminal aria-hidden="true" />
                 <div><h2>{t('node.hostTerminal')}</h2><p>{targetNode?.name || nodeId} · {targetNode?.ip || '—'}</p></div>
               </header>
-              {terminalOpened && <NodeHostTerminal key={nodeId} nodeId={nodeId} nodeName={targetNode?.name} />}
+              {terminalOpened && <NodeHostTerminal key={nodeId} nodeId={nodeId} />}
             </Card>
           </div>
 
@@ -613,7 +613,7 @@ export function NodeLXDsPage() {
 
       {/* LXD Container Terminal Modal */}
       {activeTerminalTarget && (
-        <TerminalModal target={{ ...activeTerminalTarget, node_name: targetNode?.name || nodeId }} onClose={() => setActiveTerminalTarget(null)} />
+        <TerminalModal target={{ ...activeTerminalTarget, nodeId, node_name: targetNode?.name || nodeId }} onClose={() => setActiveTerminalTarget(null)} />
       )}
 
       <ConfirmDialog

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"math/rand"
 	"net/url"
@@ -142,6 +141,11 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 	// Read loop from Master
 	go func() {
 		defer close(done)
+		var terminals sync.Map
+		defer terminals.Range(func(_, value any) bool {
+			_ = value.(*os.File).Close()
+			return true
+		})
 		for {
 			var msg ws.WSMessage
 			if err := conn.ReadJSON(&msg); err != nil {
@@ -150,7 +154,7 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 			}
 			// Reset read deadline on valid incoming RPC message
 			_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-			handleMasterMessage(conn, &wsMu, lxdClient, msg)
+			handleMasterMessage(conn, &wsMu, &terminals, lxdClient, msg)
 		}
 	}()
 
@@ -223,9 +227,7 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 	}
 }
 
-var activeAgentTerms sync.Map // sessionID (ReqID) -> ptmx (io.ReadWriteCloser)
-
-func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.Client, msg ws.WSMessage) {
+func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync.Map, lxdClient *lxd.Client, msg ws.WSMessage) {
 	switch msg.Type {
 	case ws.MsgTermOpen, ws.MsgHostTermOpen:
 		instName := msg.Action
@@ -233,14 +235,22 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 		var cmd *exec.Cmd
 
 		ctxTerm, cancelTerm := context.WithCancel(context.Background())
-		defer cancelTerm()
+		var size ws.TerminalSize
+		resizable := json.Unmarshal(msg.Payload, &size) == nil && size.Valid()
+		if !resizable {
+			size = ws.ParseTerminalSize("", "")
+		}
+		window := &pty.Winsize{Cols: size.Cols, Rows: size.Rows}
 		if msg.Type == ws.MsgHostTermOpen {
 			log.Printf("🖥️ [Agent Host Terminal Tunnel] Opening Host Shell for Node '%s' (session %s)", msg.NodeID, sessionID)
 			cmd = exec.CommandContext(ctxTerm, "bash")
 		} else {
 			log.Printf("🖥️ [Agent LXD Terminal Tunnel] Opening terminal for LXD '%s' (session %s)", instName, sessionID)
 			if !lxd.ValidInstanceName(instName) {
+				cancelTerm()
+				wsMu.Lock()
 				_ = conn.WriteJSON(ws.WSMessage{Type: ws.MsgTermClose, NodeID: msg.NodeID, ReqID: sessionID, Error: "invalid instance name"})
+				wsMu.Unlock()
 				return
 			}
 			lxcBin := lxd.FindLXCBin()
@@ -249,7 +259,7 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 		}
 		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
-		ptmx, err := pty.Start(cmd)
+		ptmx, err := pty.StartWithSize(cmd, window)
 		if err != nil {
 			if msg.Type == ws.MsgHostTermOpen {
 				cmd = exec.CommandContext(ctxTerm, "sh")
@@ -258,10 +268,11 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 				cmd = exec.CommandContext(ctxTerm, lxcBin, "exec", instName, "--", "sh")
 			}
 			cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-			ptmx, err = pty.Start(cmd)
+			ptmx, err = pty.StartWithSize(cmd, window)
 		}
 
 		if err != nil {
+			cancelTerm()
 			log.Printf("❌ Failed to open terminal for '%s': %v", instName, err)
 			closeMsg := ws.WSMessage{
 				Type:   ws.MsgTermClose,
@@ -275,13 +286,15 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 			return
 		}
 
-		activeAgentTerms.Store(sessionID, ptmx)
+		terminals.Store(sessionID, ptmx)
 
 		// Read PTY output -> Send to Master via WebSocket
 		go func() {
 			defer func() {
 				_ = ptmx.Close()
-				activeAgentTerms.Delete(sessionID)
+				cancelTerm()
+				_ = cmd.Wait()
+				terminals.Delete(sessionID)
 				closeMsg := ws.WSMessage{
 					Type:   ws.MsgTermClose,
 					NodeID: msg.NodeID,
@@ -295,20 +308,24 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 			buf := make([]byte, 4096)
 			for {
 				n, err := ptmx.Read(buf)
-				if err != nil {
+				if n == 0 && err != nil {
 					break
 				}
-				rawStr, _ := json.Marshal(string(buf[:n]))
 				dataMsg := ws.WSMessage{
-					Type:    ws.MsgTermData,
-					NodeID:  msg.NodeID,
-					ReqID:   sessionID,
-					Payload: json.RawMessage(rawStr),
+					Type:   ws.MsgTermData,
+					NodeID: msg.NodeID,
+					ReqID:  sessionID,
+				}
+				if resizable {
+					dataMsg.Action = ws.TerminalBinaryOutput
+					dataMsg.Payload, _ = json.Marshal(buf[:n])
+				} else {
+					dataMsg.Payload, _ = json.Marshal(string(buf[:n]))
 				}
 				wsMu.Lock()
 				writeErr := conn.WriteJSON(dataMsg)
 				wsMu.Unlock()
-				if writeErr != nil {
+				if writeErr != nil || err != nil {
 					break
 				}
 			}
@@ -316,8 +333,8 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 
 	case ws.MsgTermData:
 		sessionID := msg.ReqID
-		if val, ok := activeAgentTerms.Load(sessionID); ok {
-			ptmx := val.(io.ReadWriteCloser)
+		if val, ok := terminals.Load(sessionID); ok {
+			ptmx := val.(*os.File)
 			var inputData []byte
 			if err := json.Unmarshal(msg.Payload, &inputData); err == nil {
 				_, _ = ptmx.Write(inputData)
@@ -326,10 +343,18 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, lxdClient *lxd.
 			}
 		}
 
+	case ws.MsgTermResize:
+		var size ws.TerminalSize
+		if json.Unmarshal(msg.Payload, &size) == nil && size.Valid() {
+			if val, ok := terminals.Load(msg.ReqID); ok {
+				_ = pty.Setsize(val.(*os.File), &pty.Winsize{Cols: size.Cols, Rows: size.Rows})
+			}
+		}
+
 	case ws.MsgTermClose:
 		sessionID := msg.ReqID
-		if val, ok := activeAgentTerms.LoadAndDelete(sessionID); ok {
-			ptmx := val.(io.ReadWriteCloser)
+		if val, ok := terminals.LoadAndDelete(sessionID); ok {
+			ptmx := val.(*os.File)
 			_ = ptmx.Close()
 		}
 
