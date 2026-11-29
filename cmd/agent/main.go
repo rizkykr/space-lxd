@@ -445,12 +445,6 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 				CPUAllowance:   req.CPUAllowance,
 				MemorySwap:     req.MemorySwap,
 			})
-		case "self_update":
-			log.Printf("🚀 [Agent Self-Update] Received cluster update command from Master! Executing space-lxd update...")
-			go func() {
-				time.Sleep(1 * time.Second)
-				_ = exec.Command("sudo", "space-lxd", "update", "-y").Run()
-			}()
 		case "get_hardware":
 			log.Printf("🖥️ [Agent] Gathering hardware info for node '%s'...", msg.NodeID)
 			hw := bench.GetHardwareInfo()

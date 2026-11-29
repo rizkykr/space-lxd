@@ -733,12 +733,14 @@ main() {
   verbose=0
   updating=0
   dashboard_updates=0
+  dashboard_updates_only=0
   for option in "$@"; do
     case "$option" in
       --verbose) verbose=1 ;;
       --update) updating=1 ;;
       --enable-dashboard-updates) dashboard_updates=1 ;;
-      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--update] [--enable-dashboard-updates]\n'; return ;;
+      --enable-dashboard-updates-only) dashboard_updates_only=1 ;;
+      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--update] [--enable-dashboard-updates]\n       sudo bash install.sh --enable-dashboard-updates-only\n'; return ;;
       *) error "Unknown option: $option. Run with --help." ;;
     esac
   done
@@ -753,6 +755,15 @@ main() {
     error "The installer requires a running systemd instance."
   exec 9>/run/lock/space-lxd-install.lock
   flock -n 9 || error "Another Space LXD installation is in progress."
+
+  if [ "$dashboard_updates_only" -eq 1 ]; then
+    [ "$updating" -eq 0 ] || error "--enable-dashboard-updates-only cannot be combined with --update."
+    [ -f "$APP_DIR/.space-lxd-managed" ] && [ -s "$STATE_DIR/lxd-manager.db" ] &&
+      [ -f "$APP_DIR/scripts/dashboard-update.sh" ] && [ -f "$APP_DIR/scripts/dashboard-update.service" ] ||
+      error "A managed Space LXD installation with dashboard updater files is required."
+    enable_dashboard_update
+    return
+  fi
 
   if [ "$updating" -eq 1 ]; then
     [ -f "$APP_DIR/.space-lxd-managed" ] && [ -s "$STATE_DIR/lxd-manager.db" ] ||

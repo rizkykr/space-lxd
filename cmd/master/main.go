@@ -1960,8 +1960,6 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 		s.versionAt = time.Time{}
 		s.versionMu.Unlock()
 
-		logFn("📢 Menyiarkan (broadcasting) instruksi update otomatis ke seluruh Worker Node Joiner di kluster...")
-		s.hub.ClusterBroadcastUpdate()
 		logFn("SPACE_LXD_UPDATE_COMPLETE")
 	}
 }

@@ -73,7 +73,9 @@ If DNS works and APT still shows no candidate for `speedtest-cli`, check that th
 
 ### Dashboard updates on managed hosts
 
-Run the installer once with `sudo bash -s -- --enable-dashboard-updates` on the receiving side of the installation pipe. This grants the dashboard service account permission to start only the dedicated update unit. The unit runs the same managed upgrade as `sudo space-lxd update -y` and shows the CLI progress and result across a master restart. An existing opt-in is carried forward on the next CLI upgrade. Inspect the host journal with `sudo journalctl -u space-lxd-update.service -n 100`.
+Run the installer once with `sudo bash -s -- --enable-dashboard-updates` on the receiving side of the installation pipe. This grants the dashboard service account permission to start only the dedicated update unit. The unit runs the same managed upgrade as `sudo space-lxd update -y` and shows the CLI progress and result across a master restart. On an existing managed master, pass `--enable-dashboard-updates-only` to the same installer to configure the updater without rebuilding or restarting the dashboard. An existing opt-in is carried forward on the next CLI upgrade. Inspect the host journal with `sudo journalctl -u space-lxd-update.service -n 100`.
+
+Master upgrades from the dashboard and CLI update the master only. Worker agents remain on their installed versions until upgraded separately.
 
 ## 🔗 Adding Worker Nodes (Hybrid Multi-Node Cluster)
 

@@ -235,9 +235,10 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
                   : upToDate ? t('header.upToDate') : t('header.updateAvailable', { v: versionInfo.latest_commit })}
             </p>
             {updateDisabled && (
-              <p className="text-sm text-muted-foreground">
-                {t('header.dashboardUpdateDisabled')} <code>sudo space-lxd update</code>
-              </p>
+              <div className="space-y-2 rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                <p>{t('header.dashboardUpdateDisabled')}</p>
+                <code className="block select-all whitespace-pre-wrap [overflow-wrap:anywhere]">curl -fsSL https://raw.githubusercontent.com/rizkykr/space-lxd/main/install.sh | sudo bash -s -- --enable-dashboard-updates-only</code>
+              </div>
             )}
 
             {versionInfo?.commit_message && (

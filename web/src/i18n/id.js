@@ -82,7 +82,7 @@ export const id = {
   'header.checkingVersion': 'Memeriksa pembaruan…',
   'header.versionUnavailable': 'Versi terpasang belum bisa diverifikasi terhadap GitHub.',
   'header.upToDate': 'Anda sudah memakai versi terbaru.',
-  'header.dashboardUpdateDisabled': 'Pembaruan melalui dashboard dinonaktifkan di host ini. Jalankan dari host',
+  'header.dashboardUpdateDisabled': 'Pembaruan melalui dashboard belum aktif. Jalankan perintah ini sekali di master, lalu buka kembali dialog ini.',
   'header.updateLabel': 'Update',
   'header.updateAvailable': 'Update Tersedia ({v})',
   'header.refresh': 'Refresh Status Kluster',
