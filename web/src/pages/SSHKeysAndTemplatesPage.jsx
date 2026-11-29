@@ -68,7 +68,7 @@ export function SSHKeysAndTemplatesPage() {
         ['templates', t('keys.templates'), Sparkles],
       ]} />
       <div hidden={section !== 'keys'}>
-        <div className="workspace-layout">
+        <div className="workspace-layout workspace-key-layout">
           <section className="workspace-content">
             <Card className="workspace-panel">
               <div className="space-y-2 pt-2">
@@ -79,14 +79,14 @@ export function SSHKeysAndTemplatesPage() {
                   <p className="text-xs font-mono text-muted-foreground italic">{t('keys.noKeys')}</p>
                 ) : (
                   sshKeys.map(k => (
-                    <div key={k.id} className="p-3 bg-background border border-border rounded-md flex items-center justify-between text-xs font-mono">
+                    <div key={k.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-border bg-background p-3 font-mono text-xs">
                       <div>
-                        <p className="text-foreground font-bold">{k.name}</p>
+                        <p className="text-foreground font-bold break-all">{k.name}</p>
                         <p className="text-[10px] text-muted-foreground break-all">{k.public_key}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
-                        <button title="Remove key" className="text-destructive text-[10px] hover:underline"
+                        <button title="Remove key" className="entity-edit text-destructive hover:underline" aria-label={t('console.removeKey', { name: k.name })}
                           onClick={async () => { await fetch(`/api/ssh-keys?id=${k.id}`, { method: 'DELETE' }); fetchKeys(); }}>✕</button>
                       </div>
                     </div>

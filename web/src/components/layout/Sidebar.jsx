@@ -27,7 +27,7 @@ export function Sidebar({ className = '', onNavigate, onClose, isMobile = false 
           <span className="console-mark"><Layers3 aria-hidden="true" /></span>
           <span>{t('app.name')}</span>
         </Link>
-        {onClose && <button type="button" onClick={onClose} aria-label={t('common.close')}><X className="size-4" /></button>}
+        {onClose && <button type="button" onClick={onClose} className="console-drawer-close" aria-label={t('common.close')}><X className="size-4" /></button>}
       </div>
       <nav className="console-navigation" aria-label={t('console.navigation')}>
         {groups.map(([title, links]) => (

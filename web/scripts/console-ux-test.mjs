@@ -8,8 +8,9 @@ const base = 'http://console.test';
 const entry = resolve(process.argv[2] ?? 'dist');
 let launchPayload;
 const dashboardSockets = new Map();
+const masterName = 'nusatirtateknologi.cloud (Master)';
 const sample = [{
-  id: 'local-master', name: 'Atlas', status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
+  id: 'local-master', name: masterName, status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
   ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
   instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8', ram_used_mb: 128, ram_limit_mb: 1024 }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
 }, { id: 'worker-1', name: 'Boreal', status: 'online', ip: '10.0.0.13', instances: [] }];
@@ -162,6 +163,15 @@ try {
 
     await page.goto(base + '/nodes/local-master');
     await page.getByRole('heading', { name: 'Node details' }).waitFor();
+    await page.getByRole('heading', { name: masterName }).waitFor();
+    const nodeCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await nodeCrumbs.getByRole('link', { name: 'Node Servers' }).waitFor();
+    const rowActions = page.getByRole('button', { name: 'Actions for web-prod' });
+    await rowActions.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Stop' }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await rowActions.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
     await page.getByRole('button', { name: 'Network', exact: true }).click();
     await page.getByRole('textbox', { name: 'Custom Public Domain / Endpoint IP' }).waitFor();
@@ -182,6 +192,10 @@ try {
 
     await page.goto(base + '/lxds/local-master/db-stage');
     await page.getByRole('heading', { name: 'Instance details' }).waitFor();
+    const instanceCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await instanceCrumbs.getByRole('link', { name: masterName }).waitFor();
+    assert.equal(await instanceCrumbs.getByRole('link', { name: 'Node Servers' }).isVisible(), page === desktop);
+    await assertFits(page, 'instance breadcrumbs');
     await page.getByRole('button', { name: 'Configuration & Limits' }).click();
     await page.locator('#config-ram').waitFor();
     await assertFits(page, 'instance settings');
@@ -203,6 +217,7 @@ try {
     await page.getByRole('table').getByRole('rowheader', { name: 'web-prod' }).waitFor();
     await page.getByLabel('Action Event').selectOption('LAUNCH_LXD');
     await assertFits(page, 'audit table');
+    assert.equal(await page.getByRole('table').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'audit columns fit without sideways scrolling');
 
     await page.goto(base + '/monitoring');
     await page.getByRole('button', { name: 'Show Containers (2)' }).click();

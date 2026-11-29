@@ -98,9 +98,9 @@ export function MonitoringPage() {
               <div className="workspace-monitor-identity refine-monitor-header">
               <div className="refine-monitor-toolbar">
                 <div>
-                  <div className="flex items-center gap-3">
-                    <span className={`size-2 rounded-full ${node.status === 'online' ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
-                    <h2 className="text-lg font-bold text-foreground tracking-tight">{node.name}</h2>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={`size-2 shrink-0 rounded-full ${node.status === 'online' ? 'bg-emerald-500' : 'bg-muted-foreground'}`}></span>
+                    <h2 className="min-w-0 text-lg font-bold text-foreground tracking-tight">{node.name}</h2>
                     {node.is_master ? <Badge variant="info">{t('node.masterNode')}</Badge> : <Badge variant="secondary">{t('node.workerNode')}</Badge>}
                   </div>
                   <p className="text-xs font-mono text-muted-foreground mt-1">

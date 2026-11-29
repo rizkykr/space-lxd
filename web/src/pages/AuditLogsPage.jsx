@@ -44,14 +44,17 @@ export function AuditLogsPage() {
       <Card className="refine-audit">
         <Table aria-label={t('logs.title')}>
           <thead><tr>
-            {['timestamp', 'action', 'target', 'detail'].map(key => <th scope="col" key={key}>{t(`logs.${key}`)}</th>)}
+            {['timestamp', 'action', 'target', 'detail'].map(key => <th scope="col" key={key} className={key === 'detail' ? 'refine-audit-detail' : undefined}>{t(`logs.${key}`)}</th>)}
           </tr></thead>
           <tbody>
             {visibleLogs.map(({ id, action, target, detail, created_at }) => (
               <tr key={id}>
                 <td><time dateTime={created_at}>{created_at ? new Date(created_at).toLocaleString() : '—'}</time></td>
                 <td><Badge variant="secondary">{action}</Badge></td>
-                <th scope="row">{target || '—'}</th>
+                <th scope="row">
+                  {target || '—'}
+                  {detail && <span className="refine-audit-inline-detail">{detail}</span>}
+                </th>
                 <td className="refine-audit-detail">{detail || '—'}</td>
               </tr>
             ))}

@@ -60,7 +60,7 @@ export function NodesPage() {
         </Button>
       </div>
 
-      <Card className="refine-toolbar">
+      <Card className="refine-toolbar node-toolbar">
         <div className="console-search"><Search aria-hidden="true" /><Input type="search" value={query}
           onChange={event => setQuery(event.target.value)} aria-label={t('console.searchNodes')} placeholder={t('console.searchNodes')} /></div>
         <div className="refine-toggle" role="group" aria-label={t('console.nodeView')}>
@@ -77,7 +77,7 @@ export function NodesPage() {
       <div className="workspace-node-list" data-view={view}>
         {view === 'list' && filteredNodes.length > 0 && (
           <div className="node-list-columns" aria-hidden="true">
-            {['console.host', 'console.address', 'console.status', 'console.nodeRole', 'console.inventory'].map(label => <span key={label}>{t(label)}</span>)}
+            {['console.host', 'console.address', 'console.status', 'console.nodeRole', 'console.nodeInstances'].map(label => <span key={label}>{t(label)}</span>)}
           </div>
         )}
         {filteredNodes.map(node => {
@@ -114,7 +114,7 @@ export function NodesPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="size-8 transition text-muted-foreground hover:text-primary"
+                          className="entity-edit transition text-muted-foreground hover:text-primary"
                           title={t('nodes.renameNode')}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -134,7 +134,7 @@ export function NodesPage() {
                 <div className="node-list-address"><dt>{t('console.address')}</dt><dd>{node.custom_ip_domain || node.ip || '—'}</dd></div>
                 <div><dt>{t('console.status')}</dt><dd><Badge variant={node.status === 'online' ? 'success' : 'outline'}>{t(node.status === 'online' ? 'common.online' : 'common.offline')}</Badge></dd></div>
                 <div><dt>{t('console.nodeRole')}</dt><dd>{t(node.is_master ? 'common.master' : 'common.worker')}</dd></div>
-                <div><dt>{t('console.inventory')}</dt><dd>{view === 'list' ? lxdsCount : t(lxdsCount === 1 ? 'console.nodeSingleWorkload' : 'console.nodeWorkloads', { n: lxdsCount })}</dd></div>
+                <div><dt>{t('console.nodeInstances')}</dt><dd>{lxdsCount}</dd></div>
               </dl>
               <Link className="node-list-open" to="/nodes/$nodeId" params={{ nodeId: node.id }} aria-label={t('console.openNode', { name: node.name })}>
                 <ArrowRight aria-hidden="true" />

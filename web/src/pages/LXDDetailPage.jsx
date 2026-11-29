@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
-import { FactPanel, SectionNavigation } from '../components/ui/workspace';
+import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Activity, Camera, ChevronRight, Play, Square, RotateCcw, Trash2, Terminal, Loader2, Save, Sliders } from 'lucide-react';
+import { Activity, Camera, Play, Square, RotateCcw, Trash2, Terminal, Loader2, Save, Sliders } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function LXDDetailPage() {
@@ -291,21 +291,14 @@ export function LXDDetailPage() {
     <div className="console-page">
       {/* Breadcrumb Navigation Header */}
       <div className="refine-entity-header">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
-            <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
-              {t('detail.breadcrumbNodes')}
-            </button>
-            <ChevronRight className="size-3" />
-            <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: `/nodes/${nodeId}` })}>
-              {targetNode?.name || nodeId}
-            </button>
-            <ChevronRight className="size-3" />
-            <span className="text-foreground font-semibold">{lxdName}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <h1 className="console-page-title flex items-center gap-2">
-              <span className={`size-2.5 rounded-full ${isRunning ? 'bg-emerald-400 animate-pulse' : isFrozen ? 'bg-amber-400' : 'bg-muted-foreground'}`}></span>
+        <div className="entity-heading">
+          <EntityBreadcrumb label={t('console.breadcrumb')} parents={[
+            { name: t('nodes.title'), to: '/nodes' },
+            { name: targetNode?.name || nodeId, to: '/nodes/$nodeId', params: { nodeId } },
+          ]} current={lxdName} />
+          <div className="entity-title-row">
+            <h1 className="console-page-title entity-title">
+              <span className={`size-2.5 shrink-0 rounded-full ${isRunning ? 'bg-emerald-400 animate-pulse' : isFrozen ? 'bg-amber-400' : 'bg-muted-foreground'}`}></span>
               <span>{lxdName}</span>
             </h1>
             <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'} className="text-[10px]">
@@ -403,10 +396,10 @@ export function LXDDetailPage() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs font-mono">
+                <div className="instance-specs text-xs font-mono">
                   <div className="p-3 bg-secondary/30 rounded-lg border border-border space-y-1">
                     <span className="text-[11px] text-muted-foreground uppercase">{t('detail.baseImage')}</span>
-                    <p className="text-foreground font-bold truncate" title={lxdItem.os_image || '—'}>
+                    <p className="text-foreground font-bold">
                       {lxdItem.os_image || '—'}
                     </p>
                   </div>

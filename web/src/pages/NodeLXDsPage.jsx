@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { useParams, useNavigate } from '@tanstack/react-router';
-import { FactPanel, SectionNavigation } from '../components/ui/workspace';
+import { Link, useParams, useNavigate } from '@tanstack/react-router';
+import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { TerminalModal } from '../components/modals/TerminalModal';
 import { NodeHostTerminal } from '../components/terminal/NodeHostTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Plus, ChevronRight, Layers, Sliders, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap } from 'lucide-react';
+import { Plus, Layers, Ellipsis, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function NodeLXDsPage() {
@@ -217,24 +218,17 @@ export function NodeLXDsPage() {
     <div className="console-page">
       {/* Header & Breadcrumb */}
       <div className="refine-entity-header">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground mb-1">
-            <button type="button" className="hover:underline text-primary" onClick={() => navigate({ to: '/nodes' })}>
-              {t('nodes.title')}
-            </button>
-            <ChevronRight className="size-3" />
-            <span className="text-foreground font-semibold">{targetNode?.name || nodeId}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
+        <div className="entity-heading">
+          <EntityBreadcrumb label={t('console.breadcrumb')} parents={[{ name: t('nodes.title'), to: '/nodes' }]} current={targetNode?.name || nodeId} />
+          <div className="entity-title-row">
             {isEditingName ? (
-              <div className="flex items-center gap-2">
+              <div className="entity-rename">
                 <Input
                   type="text"
                   value={nodeNewName}
                   onChange={(e) => setNodeNewName(e.target.value)}
                   placeholder={t('node.renamePlaceholder')}
-                  className="h-8 text-sm font-bold w-56"
+                  className="h-8 min-w-0 max-w-56 text-sm font-bold"
                   autoFocus
                 />
                 <Button size="sm" onClick={handleRenameNode} disabled={renamingLoading} className="h-8 px-2.5">
@@ -245,15 +239,15 @@ export function NodeLXDsPage() {
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <h1 className="console-page-title flex items-center gap-2">
-                  <span className={`size-2.5 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
+              <div className="entity-rename">
+                <h1 className="console-page-title entity-title">
+                  <span className={`size-2.5 shrink-0 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                   <span>{targetNode?.name || nodeId}</span>
                 </h1>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground hover:text-primary"
+                  className="entity-edit text-muted-foreground hover:text-primary"
                   title={t('nodes.renameNode')}
                   onClick={() => { setNodeNewName(targetNode?.name || ''); setIsEditingName(true); }}
                 >
@@ -341,7 +335,7 @@ export function NodeLXDsPage() {
                       <th className="py-3.5 px-4">Status</th>
                       <th className="workspace-workload-extra">{t('node.ipv4')}</th>
                       <th className="workspace-workload-extra">{t('node.ramAllocation')}</th>
-                      <th className="py-3.5 px-4 text-right">Actions</th>
+                      <th className="workspace-workload-menu">{t('console.actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border text-xs font-sans">
@@ -357,10 +351,10 @@ export function NodeLXDsPage() {
                         const isItemLoading = loadingAction.endsWith(`_${item.name}`);
 
                         return (
-                          <tr key={`${nodeId}-${item.name}-${idx}`} className="hover:bg-accent/50 transition cursor-pointer" onClick={() => navigate({ to: `/lxds/${nodeId}/${item.name}` })}>
+                          <tr key={`${nodeId}-${item.name}-${idx}`} className="hover:bg-accent/50 transition">
                             <td className="workspace-workload-name font-bold text-foreground">
                               <span className={`size-2 rounded-full ${isRunning ? 'bg-emerald-400' : 'bg-muted-foreground'}`}></span>
-                              <span className="hover:underline text-primary">{item.name}</span>
+                              <Link to="/lxds/$nodeId/$lxdName" params={{ nodeId, lxdName: item.name }} className="hover:underline text-primary">{item.name}</Link>
                               <small className="workspace-workload-ip">{item.ipv4 || '—'}</small>
                             </td>
                             <td className="py-3.5 px-4 font-mono">
@@ -370,29 +364,29 @@ export function NodeLXDsPage() {
                             </td>
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ipv4 || '—'}</td>
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ram_used_mb ? `${item.ram_used_mb} MB` : '—'}</td>
-                            <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                              <div className="workspace-workload-actions flex items-center justify-end gap-1.5">
-                                <Button variant="ghost" size="icon" onClick={() => navigate({ to: `/lxds/${nodeId}/${item.name}` })} title={t('node.inspectDetail')} aria-label={t('node.inspectDetail')}>
-                                  <Sliders className="size-3.5 text-muted-foreground" />
-                                </Button>
-                                {isRunning ? (
-                                  <>
-                                    <Button variant="ghost" size="icon" onClick={() => setActiveTerminalTarget(item)} title={t('node.terminalShell')} aria-label={t('node.terminalShell')}>
-                                      <Terminal className="size-3.5 text-primary" />
-                                    </Button>
-                                    <Button variant="ghost" size="icon" onClick={() => handleLXDAction('stop', item.name)} disabled={isItemLoading} title={t('common.stop')} aria-label={t('common.stop')}>
-                                      {loadingAction === `stop_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3.5 text-amber-400" />}
-                                    </Button>
-                                  </>
-                                ) : (
-                                  <Button variant="ghost" size="icon" onClick={() => handleLXDAction('start', item.name)} disabled={isItemLoading} title={t('common.start')} aria-label={t('common.start')}>
-                                    {loadingAction === `start_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5 text-emerald-400" />}
+                            <td className="workspace-workload-menu">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="entity-edit" aria-label={t('console.instanceActions', { name: item.name })}>
+                                    <Ellipsis aria-hidden="true" />
                                   </Button>
-                                )}
-                                <Button variant="ghost" size="icon" onClick={() => promptDeleteLXD(item.name)} disabled={isItemLoading} title={t('common.delete')} aria-label={t('common.delete')}>
-                                  {loadingAction === `delete_${item.name}` ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5 text-destructive" />}
-                                </Button>
-                              </div>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  {isRunning && (
+                                    <DropdownMenuItem onSelect={() => setActiveTerminalTarget(item)}>
+                                      <Terminal aria-hidden="true" />{t('node.terminalShell')}
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuItem disabled={isItemLoading} onSelect={() => handleLXDAction(isRunning ? 'stop' : 'start', item.name)}>
+                                    {isRunning ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+                                    {t(isRunning ? 'common.stop' : 'common.start')}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem data-destructive disabled={isItemLoading} onSelect={() => promptDeleteLXD(item.name)}>
+                                    <Trash2 aria-hidden="true" />{t('common.delete')}
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             </td>
                           </tr>
                         );
