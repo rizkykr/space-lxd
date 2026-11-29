@@ -1,8 +1,7 @@
-import { useEffect, useRef } from 'react';
 import { ArrowRight, Camera, Cpu, KeyRound, Layers3, ShieldCheck } from 'lucide-react';
-import { Button, Card } from '../ui/primitives';
+import { Card } from '../ui/primitives';
 import { useI18n } from '../../i18n';
-import { useFocusTrap } from '../../utils/useFocusTrap';
+import { DialogClose, NativeDialog } from '../ui/native-dialog';
 
 const topics = [
   [ShieldCheck, 'security'],
@@ -13,23 +12,13 @@ const topics = [
 
 export function WelcomeModal({ onClose }) {
   const { t } = useI18n();
-  const dialog = useRef(null);
-  useFocusTrap(dialog, true);
-
   const dismiss = () => {
     localStorage.setItem('space_lxd_welcome_seen', 'true');
     onClose();
   };
 
-  useEffect(() => {
-    const handleKey = (event) => { if (event.key === 'Escape') dismiss(); };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 console-modal-scrim flex items-center justify-center p-4">
-      <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="welcome-title" className="w-full max-w-xl">
+    <NativeDialog onClose={dismiss} aria-labelledby="welcome-title" className="dialog-panel max-w-xl">
         <Card className="console-dialog flex flex-col gap-5 p-5 sm:p-7">
           <div className="flex items-start gap-4">
             <span className="console-mark"><Layers3 aria-hidden="true" /></span>
@@ -51,11 +40,10 @@ export function WelcomeModal({ onClose }) {
           </ul>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <a href="https://github.com/rizkykr/space-lxd" target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">{t('welcome.github')}</a>
-            <Button onClick={dismiss}>{t('welcome.start')}<ArrowRight data-icon="inline-end" aria-hidden="true" /></Button>
+            <DialogClose data-dialog-autofocus>{t('welcome.start')}<ArrowRight data-icon="inline-end" aria-hidden="true" /></DialogClose>
           </div>
         </Card>
-      </section>
-    </div>
+    </NativeDialog>
   );
 }
 

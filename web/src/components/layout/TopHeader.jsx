@@ -14,7 +14,7 @@ import {
 } from '../ui/dropdown-menu';
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
-import { useFocusTrap } from '../../utils/useFocusTrap';
+import { DialogClose, NativeDialog } from '../ui/native-dialog';
 
 export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
@@ -32,9 +32,6 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const [updateLogs, setUpdateLogs] = useState([]);
   const [updateSuccess, setUpdateSuccess] = useState(false);
   const updateLogRef = useRef(null);
-  const updateDialogRef = useRef(null);
-  const updateTriggerRef = useRef(null);
-  useFocusTrap(updateDialogRef, showUpdateModal, updateTriggerRef);
   useEffect(() => {
     const log = updateLogRef.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -156,10 +153,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               className="console-update-trigger"
               aria-label={t('header.updateAvailable', { v: versionInfo.latest_commit })}
               aria-haspopup="dialog"
-              onClick={(event) => {
-                updateTriggerRef.current = event.currentTarget;
-                setShowUpdateModal(true);
-              }}
+              onClick={() => setShowUpdateModal(true)}
             >
               <ArrowUpCircle aria-hidden="true" />
               <span>{t('header.updateLabel')}</span>
@@ -199,25 +193,18 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
 
       {/* Auto-Update Modal */}
       {showUpdateModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            ref={updateDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="system-update-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !updating) setShowUpdateModal(false);
-            }}
-            className="console-dialog bg-card border border-border rounded-xl p-4 sm:p-6 max-w-lg w-full flex flex-col gap-4 relative"
-          >
-            <button
-              onClick={() => !updating && setShowUpdateModal(false)}
+        <NativeDialog onClose={() => setShowUpdateModal(false)} busy={updating} aria-labelledby="system-update-title" className="dialog-panel max-w-lg">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6 flex flex-col gap-4 relative">
+            <DialogClose
+              variant="ghost"
+              size="icon"
+              data-dialog-autofocus
               disabled={updating}
               aria-label={t('common.close')}
               className="absolute top-2 right-2 grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
               <X className="size-4" />
-            </button>
+            </DialogClose>
 
             <div className="flex items-center gap-3 pe-10">
               <div className="size-10 shrink-0 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -250,14 +237,13 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-              <Button
+              <DialogClose
                 variant="outline"
                 size="sm"
-                onClick={() => setShowUpdateModal(false)}
                 disabled={updating}
               >
                 {t('header.close')}
-              </Button>
+              </DialogClose>
 
               <Button
                 variant="default"
@@ -285,7 +271,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               </Button>
             </div>
           </div>
-        </div>
+        </NativeDialog>
       )}
     </>
   );

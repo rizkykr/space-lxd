@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Card, Button, Input } from '../ui/primitives';
 import { Server, X, Copy, Check, Sparkles } from 'lucide-react';
-import { useFocusTrap } from '../../utils/useFocusTrap';
+import { DialogClose, NativeDialog } from '../ui/native-dialog';
 import { useI18n } from '../../i18n';
 
 export function AddNodeModal({ joinTokenData, nodes, onClose }) {
@@ -10,14 +10,6 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   const [copied, setCopied] = useState(false);
   const [detectedNode, setDetectedNode] = useState(null);
   const knownIds = useRef(null);
-  const dialogRef = useRef(null);
-  useFocusTrap(dialogRef, true);
-  useEffect(() => {
-    const close = (event) => { if (event.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
-  }, [onClose]);
-
   // Realtime detection via the dashboard WebSocket snapshot (no polling):
   // when a new node appears in `nodes`, flag it as joined.
   useEffect(() => {
@@ -71,14 +63,14 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   };
 
   return (
-    <div ref={dialogRef} className="fixed inset-0 z-50 console-modal-scrim flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="add-node-title">
+    <NativeDialog onClose={onClose} aria-labelledby="add-node-title" className="dialog-panel max-w-xl">
       <Card className="console-dialog max-w-xl w-full p-4 sm:p-6 flex flex-col gap-5 relative">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <h3 id="add-node-title" className="text-base font-bold text-foreground flex items-center gap-2">
             <Server className="size-5 text-primary" />
             <span>{t('addnode.title')}</span>
           </h3>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X className="size-5" aria-hidden="true" /></Button>
+          <DialogClose variant="ghost" size="icon" data-dialog-autofocus aria-label={t('common.close')}><X className="size-5" aria-hidden="true" /></DialogClose>
         </div>
 
         {detectedNode ? (
@@ -90,9 +82,9 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
             <p className="text-xs font-mono text-foreground">
               {t('addnode.detectedMsg', { name: detectedNode.name, ip: detectedNode.ip })}
             </p>
-            <Button size="sm" className="mt-2 bg-emerald-500 hover:bg-emerald-600 text-white" onClick={onClose}>
+            <DialogClose size="sm" className="mt-2 bg-emerald-500 hover:bg-emerald-600 text-white">
               {t('addnode.done')}
-            </Button>
+            </DialogClose>
           </div>
         ) : (
           <div className="space-y-4">
@@ -147,7 +139,7 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
           </div>
         )}
       </Card>
-    </div>
+    </NativeDialog>
   );
 }
 

@@ -27,7 +27,7 @@ export function NodeLXDsPage() {
   };
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTerminalTarget, setActiveTerminalTarget] = useState(null);
-  const terminalOpener = useRef(null);
+  const menuOpener = useRef(null);
   const [loadingAction, setLoadingAction] = useState('');
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: null });
 
@@ -256,7 +256,7 @@ export function NodeLXDsPage() {
                   <span className={`size-2.5 shrink-0 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                   <span>{targetNode?.name || nodeId}</span>
                 </h1>
-                <EntityMenu label={t('console.nodeActions', { name: targetNode.name })}>
+                <EntityMenu onOpen={button => { menuOpener.current = button; }} label={t('console.nodeActions', { name: targetNode.name })}>
                   <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
                     {[
                       ['containers', t('node.lxdContainers', { n: nodeLXDs.length }), Layers],
@@ -375,7 +375,7 @@ export function NodeLXDsPage() {
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ipv4 || '—'}</td>
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ram_used_mb ? `${item.ram_used_mb} MB` : '—'}</td>
                             <td className="workspace-workload-menu">
-                              <EntityMenu onOpen={button => { terminalOpener.current = button; }} label={t('console.instanceActions', { name: item.name })}>
+                              <EntityMenu onOpen={button => { menuOpener.current = button; }} label={t('console.instanceActions', { name: item.name })}>
                                 {isRunning && (
                                   <DropdownMenuItem onSelect={() => setActiveTerminalTarget(item)}>
                                     <Terminal aria-hidden="true" />{t('node.terminalShell')}
@@ -582,7 +582,7 @@ export function NodeLXDsPage() {
 
       {/* LXD Container Terminal Modal */}
       {activeTerminalTarget && (
-        <TerminalModal returnFocus={terminalOpener} target={{ ...activeTerminalTarget, nodeId, node_name: targetNode?.name || nodeId }} onClose={() => setActiveTerminalTarget(null)} />
+        <TerminalModal returnFocus={menuOpener} target={{ ...activeTerminalTarget, nodeId, node_name: targetNode?.name || nodeId }} onClose={() => setActiveTerminalTarget(null)} />
       )}
 
       <ConfirmDialog
@@ -592,6 +592,7 @@ export function NodeLXDsPage() {
         requireMatchText={confirmModal.requireMatchText}
         loading={!!loadingAction}
         onConfirm={confirmModal.onConfirm}
+        returnFocus={menuOpener}
         onClose={() => setConfirmModal({ isOpen: false, title: '', message: '', onConfirm: null })}
       />
     </div>

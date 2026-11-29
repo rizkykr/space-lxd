@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useFocusTrap } from '../../utils/useFocusTrap';
+import React, { useState, useEffect } from 'react';
+import { NativeDialog } from '../ui/native-dialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, clusterKey, requestJSON } from '../../utils/queries';
 import { Outlet } from '@tanstack/react-router';
@@ -32,12 +32,10 @@ export function ProtectedLayout() {
     },
   }));
   const nodes = cluster.data ?? emptyNodes;
-  const navigationRef = useRef(null);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [createTarget, setCreateTarget] = useState(null);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  useFocusTrap(navigationRef, mobileNavOpen);
   const [joinTokenData, setJoinTokenData] = useState(null);
   const [toasts, setToasts] = useState([]);
 
@@ -58,9 +56,11 @@ export function ProtectedLayout() {
 
   useEffect(() => {
     if (!mobileNavOpen) return;
-    const onKey = (e) => { if (e.key === 'Escape') setMobileNavOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    const desktop = matchMedia('(min-width: 64rem)');
+    const closeOnDesktop = () => { if (desktop.matches) setMobileNavOpen(false); };
+    closeOnDesktop();
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
   }, [mobileNavOpen]);
 
   // Use HTTP once as a fallback when the first realtime snapshot is delayed.
@@ -126,23 +126,9 @@ export function ProtectedLayout() {
 
       {/* Mobile Off-Canvas Canvas Sidebar Drawer (Single Clean Edge-to-Edge Layer) */}
       {mobileNavOpen && (
-        <div className="console-drawer lg:hidden">
-          {/* Backdrop Blur Overlay */}
-          <div
-            aria-hidden="true"
-            className="console-scrim"
-            onClick={() => setMobileNavOpen(false)}
-          />
-
-          {/* Sliding Canvas Drawer */}
-          <div ref={navigationRef} role="dialog" aria-modal="true" aria-label={t('console.navigation')} className="console-drawer-panel">
-            <Sidebar
-              onNavigate={() => setMobileNavOpen(false)}
-              onClose={() => setMobileNavOpen(false)}
-              isMobile
-            />
-          </div>
-        </div>
+        <NativeDialog className="console-drawer-panel" aria-label={t('console.navigation')} lightDismiss onClose={() => setMobileNavOpen(false)}>
+          <Sidebar onNavigate={() => setMobileNavOpen(false)} onClose={() => setMobileNavOpen(false)} isMobile />
+        </NativeDialog>
       )}
 
       {/* Main Content Viewport */}
@@ -205,7 +191,6 @@ export function ProtectedLayout() {
           nodes={nodes}
           initialNodeId={createTarget}
           onClose={() => setCreateTarget(null)}
-          addToast={addToast}
         />
       )}
     </div>

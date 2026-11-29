@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { nodeActionQuery } from '../utils/queries';
 import { DataError, PageSkeleton, FormSkeleton, SkeletonRows, Skeleton } from '../components/ui/loading';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
 import { EntityBackLink, EntityMenu, FactPanel } from '../components/ui/workspace';
@@ -22,6 +22,7 @@ export function LXDDetailPage() {
 
   const [activeTab, setActiveTab] = useState('overview');
   const [terminalOpened, setTerminalOpened] = useState(false);
+  const instanceMenu = useRef(null);
   const selectSection = (section) => {
     if (section === 'terminal') setTerminalOpened(true);
     setActiveTab(section);
@@ -153,6 +154,7 @@ export function LXDDetailPage() {
       title: `${t('detail.deleteLxdTitle')} '${lxdName}'`,
       message: t('detail.deleteLxdMsg', { name: lxdName, node: targetNode?.name || nodeId }),
       requireMatchText: lxdName,
+      returnFocus: instanceMenu,
       onConfirm: () => handleAction('delete')
     });
   };
@@ -321,7 +323,7 @@ export function LXDDetailPage() {
             <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
             <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
           </div>
-          <EntityMenu label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
+          <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
             <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
               {[
                 ['overview', t('detail.tabOverview'), Activity],
@@ -658,6 +660,7 @@ export function LXDDetailPage() {
         requireMatchText={confirmModal.requireMatchText}
         loading={!!loadingAction}
         onConfirm={confirmModal.onConfirm}
+        returnFocus={confirmModal.returnFocus}
         onClose={() => setConfirmModal({ isOpen: false, title: '', message: '', onConfirm: null })}
       />
     </div>

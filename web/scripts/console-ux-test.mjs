@@ -91,6 +91,7 @@ try {
   await mobile.getByRole('button', { name: 'Create instance' }).click();
   const wizard = mobile.getByRole('dialog', { name: 'Create LXD Container Wizard' });
   await wizard.waitFor();
+  assert.equal(await wizard.evaluate(el => el.matches(':modal')), true);
   assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true);
   await wizard.getByRole('button', { name: 'Next: Choose OS Image' }).click();
   await wizard.getByRole('alert').filter({ hasText: 'Container name is required!' }).waitFor();
@@ -113,6 +114,7 @@ try {
   await mobile.getByRole('button', { name: 'Add Worker Node' }).click();
   const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
   await joinDialog.waitFor();
+  assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
   await mobile.keyboard.press('Escape');
   await joinDialog.waitFor({ state: 'hidden' });
   for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
@@ -265,6 +267,18 @@ try {
     assert.equal(await page.getByRole('heading', { name: 'Instance details' }).count(), 0);
     assert.ok(await page.getByRole('button', { name: 'Actions for db-stage' }).evaluate(button =>
       button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
+    await page.getByRole('button', { name: 'Actions for db-stage' }).click();
+    await page.getByRole('menuitem', { name: /Delete/ }).click();
+    const confirm = page.getByRole('dialog', { name: /Delete.*db-stage/ });
+    await confirm.waitFor();
+    assert.equal(await confirm.evaluate(el => el.matches(':modal')), true);
+    const cancel = confirm.getByRole('button', { name: 'Cancel', exact: true });
+    await cancel.waitFor();
+    assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
+    assert.equal(await confirm.locator('button[type=submit]').isDisabled(), true);
+    await page.keyboard.press('Escape');
+    await confirm.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for db-stage');
     await chooseEntitySection(page, 'Actions for db-stage', 'Instance details');
     await page.getByRole('heading', { name: 'Instance details' }).waitFor();
     await assertFits(page, 'instance details');
@@ -334,6 +348,7 @@ try {
     await updateButton.focus();
     await update.keyboard.press('Enter');
     await updateDialog.waitFor();
+    assert.equal(await updateDialog.evaluate(el => el.matches(':modal')), true);
     await update.keyboard.press('Escape');
     await updateDialog.waitFor({ state: 'hidden' });
     assert.equal(await updateButton.evaluate(el => el === document.activeElement), true);
@@ -342,6 +357,9 @@ try {
   await updateDialog.getByText('Installed commit: 123abcd', { exact: false }).waitFor();
   const runUpdate = updateDialog.getByRole('button', { name: 'Update Now' });
   await runUpdate.click();
+  await updateDialog.locator('[type=button][disabled]').first().waitFor();
+  await update.keyboard.press('Escape');
+  assert.equal(await updateDialog.isVisible(), true);
   await updateDialog.getByText('FAIL Build failed', { exact: true }).waitFor();
   await updateDialog.getByText(/host updater failed.*exit-code/).waitFor();
   await runUpdate.click();

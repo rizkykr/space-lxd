@@ -184,9 +184,6 @@
 .console-nav-link.is-current { color: #e0f8c8; background: #314c3a; }
 .console-nav-link.is-current .console-nav-arrow { opacity: 1; }
 .console-rail :focus-visible { outline-color: #c6edab; }
-.console-drawer { position: fixed; z-index: 50; inset: 0; }
-.console-scrim { position: absolute; inset: 0; background: #101a14aa; }
-.console-drawer-panel { position: relative; width: min(19rem, 88vw); height: 100%; }
 .console-rail-mobile { position: relative; display: flex; width: 100%; }
 .console-topbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 70px; padding: .5rem clamp(1rem,3vw,2.5rem); border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); position: sticky; top: 0; z-index: 20; }
 .console-breadcrumb { display: flex; align-items: center; gap: .65rem; color: hsl(var(--muted-foreground)); font-size: .875rem; }
@@ -280,7 +277,6 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 .console-settings-grid { display: grid; grid-template-columns: minmax(11rem, .27fr) minmax(0,1fr); gap: 1rem; align-items: start; }
 .console-settings-grid > :last-child { grid-column: auto; min-width: 0; }
 .console-settings-nav { display: flex; flex-direction: column; overflow: auto; gap: .25rem; padding: .45rem; font-size: .86rem; }
-.console-modal-scrim { background: #101a149e; }
 .console-wizard-header { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; min-height: 68px; padding: .65rem clamp(1rem, 4vw, 2.25rem); border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
 .console-dialog { max-height: 90dvh; overflow: auto; }
 @media (max-width: 48rem) {
@@ -517,10 +513,37 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 
 .native-dialog:modal {
   margin: auto;
+  color: inherit;
   overscroll-behavior: contain;
 }
 .native-dialog::backdrop {
   background: #101a149e;
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+.dialog-panel {
+  width: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
+  background: transparent;
+}
+.native-wizard:modal {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+}
+.native-wizard .overflow-y-auto {
+  overscroll-behavior: contain;
+}
+
+.native-dialog.console-drawer-panel:modal {
+  margin: 0;
+  width: min(19rem, 88vw);
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  background: transparent;
 }

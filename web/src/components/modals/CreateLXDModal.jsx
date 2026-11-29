@@ -8,16 +8,15 @@ import {
   Sparkles, Check, X, Loader2, CheckCircle2, ArrowLeft, ArrowRight,
   Server, Cpu, HardDrive, Layers, Key, ShieldCheck, Box, Rocket, Settings2, Network, Gauge
 } from 'lucide-react';
-import { useFocusTrap } from '../../utils/useFocusTrap';
+import { DialogClose, NativeDialog } from '../ui/native-dialog';
 import { getImageVersions } from '../../utils/imageVersions';
 import { useI18n } from '../../i18n';
 
-export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
+export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
   const navigate = useNavigate();
-  const dialogRef = useRef(null);
   const nameRef = useRef(null);
   const [showNameError, setShowNameError] = useState(false);
-  useFocusTrap(dialogRef, true);
+  const [dialogError, setDialogError] = useState('');
   const { t } = useI18n();
   const [step, setStep] = useState(1);
   const [distribution, setDistribution] = useState('ubuntu');
@@ -98,10 +97,11 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return addToast('error', t('wizard.nameRequired'));
-    if (!/^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$/.test(form.name)) return addToast('error', t('wizard.nameRequired'));
-    if (!form.image.trim()) return addToast('error', t('wizard.imageRequired'));
+    if (!form.name.trim()) return setDialogError(t('wizard.nameRequired'));
+    if (!/^[a-zA-Z0-9]([a-zA-Z0-9-_]*[a-zA-Z0-9])?$/.test(form.name)) return setDialogError(t('wizard.nameRequired'));
+    if (!form.image.trim()) return setDialogError(t('wizard.imageRequired'));
 
+    setDialogError('');
     setIsDeploying(true);
     setDeployLogs([]);
 
@@ -161,12 +161,12 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
           });
         }, 1000);
       } else {
-        addToast('error', t('wizard.deployFailed'));
+        setDialogError(t('wizard.deployFailed'));
         setTimeout(() => setIsDeploying(false), 2000);
       }
     } catch (e) {
       appendLog(`❌ ${t('wizard.networkError', { msg: e.message })}`);
-      addToast('error', e.message);
+      setDialogError(e.message);
       setTimeout(() => setIsDeploying(false), 2000);
     }
   };
@@ -182,7 +182,8 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
       nameRef.current?.focus();
       return;
     }
-    if (step === 2 && !form.image.trim()) return addToast('error', t('wizard.imageRequired'));
+    if (step === 2 && !form.image.trim()) return setDialogError(t('wizard.imageRequired'));
+    setDialogError('');
     setStep(Math.min(6, step + 1));
   };
 
@@ -265,15 +266,8 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
     </label>
   );
 
-  // Escape closes (not while deploying)
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && !isDeploying) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isDeploying, onClose]);
-
   return (
-    <div ref={dialogRef} className="fixed inset-0 z-50 flex flex-col bg-background console-wizard" role="dialog" aria-modal="true" aria-label={t('wizard.title')}>
+    <NativeDialog onClose={onClose} busy={isDeploying} className="native-wizard bg-background console-wizard" aria-label={t('wizard.title')}>
       {/* DEPLOYING OVERLAY */}
       {isDeploying && (
         <div className="absolute inset-0 z-40 bg-background/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 font-sans animate-fade-in">
@@ -306,6 +300,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
       )}
 
       {/* SUCCESS SCREEN */}
+      <div className="contents" inert={isDeploying}>
       {createdSuccessData ? (
         <div className="flex-1 flex items-center justify-center p-6 animate-fade-in">
           <Card className="max-w-xl w-full p-8 space-y-6 shadow-2xl relative border-emerald-500/40 bg-card font-sans">
@@ -358,10 +353,10 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                 <Layers className="size-4 mr-1.5" />
                 <span>{t('wizard.manageDetail')}</span>
               </Button>
-              <Button size="lg" onClick={onClose}>
+              <DialogClose size="lg">
                 <Check className="size-4 mr-1.5" />
                 <span>{t('wizard.doneClose')}</span>
-              </Button>
+              </DialogClose>
             </div>
           </Card>
         </div>
@@ -378,10 +373,12 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                 <p className="text-[11px] font-mono text-muted-foreground leading-tight">{stepTitles[step]}</p>
               </div>
             </div>
-            <Button variant="ghost" size="icon" onClick={onClose} disabled={isDeploying} aria-label="Close" className="text-muted-foreground hover:text-foreground">
+            <DialogClose variant="ghost" size="icon" disabled={isDeploying} aria-label={t('common.close')} className="text-muted-foreground hover:text-foreground">
               <X className="size-5" />
-            </Button>
+            </DialogClose>
           </header>
+
+          {dialogError && <p role="alert" className="shrink-0 border-b border-destructive/25 bg-destructive/10 px-4 py-2 text-sm text-destructive [overflow-wrap:anywhere]">{dialogError}</p>}
 
           {/* ── STEPPER ─────────────────────────────────────────────────────────────── */}
           <div className="shrink-0 border-b border-border bg-card/40 px-4 sm:px-8 py-3">
@@ -430,26 +427,26 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                         const isSelected = form.node_id === n.id;
                         const lxdsCount = (n.instances || []).length;
                         return (
-                          <div
+                          <button type="button"
                             key={n.id}
-                            role="button" tabIndex={0} aria-pressed={isSelected} aria-label={`Select node ${n.name}`}
+                            aria-pressed={isSelected} aria-label={`Select node ${n.name}`}
                             onClick={() => setForm({ ...form, node_id: n.id })}
-                            onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, node_id: n.id }); } }}
-                            className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
+
+                            className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                               isSelected ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                             }`}
                           >
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
+                            <span className="block space-y-1">
+                              <span className="flex items-center gap-2">
                                 <span className={`size-2.5 rounded-full ${n.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                                 <span className="font-bold text-foreground font-mono text-xs">{n.name}</span>
-                              </div>
-                              <p className="text-[11px] font-mono text-muted-foreground">
+                              </span>
+                              <span className="block text-[11px] font-mono text-muted-foreground">
                                 IP: {n.ip || '—'} · {lxdsCount} LXD
-                              </p>
-                            </div>
+                              </span>
+                            </span>
                             {n.is_master ? <Badge variant="info">{t('common.master')}</Badge> : <Badge variant="outline">{t('common.worker')}</Badge>}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -462,6 +459,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                     </label>
                     <Input
                       ref={nameRef}
+                      data-dialog-autofocus
                       id="instance-name"
                       aria-invalid={showNameError && !form.name}
                       aria-describedby={showNameError && !form.name ? 'instance-name-error' : undefined}
@@ -471,7 +469,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                       onChange={(e) => handleNameChange(e.target.value)}
                       className="h-11 text-sm"
                       required
-                      autoFocus
+                      data-dialog-autofocus
                     />
                     {showNameError && !form.name && <p id="instance-name-error" role="alert" className="text-sm text-destructive">{t('wizard.nameRequired')}</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground font-mono">
@@ -492,22 +490,22 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                         { id: 'container', title: t('wizard.container'), icon: '📦', desc: t('wizard.containerDesc') },
                         { id: 'virtual-machine', title: t('wizard.vm'), icon: '🖥️', desc: t('wizard.vmDesc') }
                       ].map(item => (
-                        <div
+                        <button type="button"
                           key={item.id}
-                          role="button" tabIndex={0} aria-pressed={form.type === item.id} aria-label={item.title}
+                          aria-pressed={form.type === item.id} aria-label={item.title}
                           onClick={() => changeType(item.id)}
-                          onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); changeType(item.id); } }}
-                          className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
+
+                          className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                             form.type === item.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                           }`}
                         >
-                          <div className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{item.icon}</div>
-                          <div className="space-y-0.5">
-                            <p className="font-bold text-foreground text-sm">{item.title}</p>
-                            <p className="text-[11px] text-muted-foreground">{item.desc}</p>
-                          </div>
+                          <span className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{item.icon}</span>
+                          <span className="block space-y-0.5">
+                            <span className="block font-bold text-foreground text-sm">{item.title}</span>
+                            <span className="block text-[11px] text-muted-foreground">{item.desc}</span>
+                          </span>
                           {form.type === item.id && <Check className="size-5 text-primary shrink-0 ml-auto" />}
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -600,7 +598,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                     {customRamActive && (
                       <div className="pt-2 flex items-center gap-2 border-t border-border/50 animate-fade-in">
                         <span className="text-[11px] text-muted-foreground font-mono">{t('wizard.ramCustom')}</span>
-                        <Input type="number" min="1" max="128" value={form.ram_gb} onChange={e => setForm({ ...form, ram_gb: Math.max(1, parseInt(e.target.value) || 1) })} className="h-8 w-32 text-xs font-mono" autoFocus />
+                        <Input type="number" min="1" max="128" value={form.ram_gb} onChange={e => setForm({ ...form, ram_gb: Math.max(1, parseInt(e.target.value) || 1) })} className="h-8 w-32 text-xs font-mono" data-dialog-autofocus />
                         <span className="text-[11px] font-mono text-muted-foreground">GB</span>
                       </div>
                     )}
@@ -643,7 +641,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                     {customCpuActive && (
                       <div className="pt-2 flex items-center gap-2 border-t border-border/50 animate-fade-in">
                         <span className="text-[11px] text-muted-foreground font-mono">{t('wizard.cpuCustom')}</span>
-                        <Input type="number" min="1" max="64" value={form.cpu_cores} onChange={e => setForm({ ...form, cpu_cores: Math.max(1, parseInt(e.target.value) || 1) })} className="h-8 w-32 text-xs font-mono" autoFocus />
+                        <Input type="number" min="1" max="64" value={form.cpu_cores} onChange={e => setForm({ ...form, cpu_cores: Math.max(1, parseInt(e.target.value) || 1) })} className="h-8 w-32 text-xs font-mono" data-dialog-autofocus />
                         <span className="text-[11px] font-mono text-muted-foreground">Cores</span>
                       </div>
                     )}
@@ -686,7 +684,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                     {customDiskActive && (
                       <div className="pt-2 flex items-center gap-2 border-t border-border/50 animate-fade-in">
                         <span className="text-[11px] text-muted-foreground font-mono">{t('wizard.diskCustom')}</span>
-                        <Input type="number" min="5" max="2000" value={form.disk_gb} onChange={e => setForm({ ...form, disk_gb: Math.max(5, parseInt(e.target.value) || 5) })} className="h-8 w-32 text-xs font-mono" autoFocus />
+                        <Input type="number" min="5" max="2000" value={form.disk_gb} onChange={e => setForm({ ...form, disk_gb: Math.max(5, parseInt(e.target.value) || 5) })} className="h-8 w-32 text-xs font-mono" data-dialog-autofocus />
                         <span className="text-[11px] font-mono text-muted-foreground">GB</span>
                       </div>
                     )}
@@ -731,36 +729,36 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                   </div>
 
                   <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
-                    <div
-                      role="button" tabIndex={0} aria-pressed={form.ssh_key === ''} aria-label="No SSH key"
+                    <button type="button"
+                      aria-pressed={form.ssh_key === ''} aria-label="No SSH key"
                       onClick={() => setForm({ ...form, ssh_key: '' })}
-                      onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, ssh_key: '' }); } }}
-                      className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
+
+                      className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                         form.ssh_key === '' ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                       }`}
                     >
                       <span className="font-medium text-foreground">{t('wizard.noSsh')}</span>
                       {form.ssh_key === '' && <Check className="size-4 text-primary shrink-0" />}
-                    </div>
+                    </button>
 
                     {keys.isPending ? <SkeletonRows /> : !keys.data && keys.isError ? <DataError retry={keys.refetch} /> : sshKeys.map(k => (
-                      <div
+                      <button type="button"
                         key={k.id}
-                        role="button" tabIndex={0} aria-pressed={form.ssh_key === k.public_key} aria-label={`Use SSH key ${k.name}`}
+                        aria-pressed={form.ssh_key === k.public_key} aria-label={`Use SSH key ${k.name}`}
                         onClick={() => setForm({ ...form, ssh_key: k.public_key })}
-                        onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, ssh_key: k.public_key }); } }}
-                        className={`p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
+
+                        className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center justify-between ${
                           form.ssh_key === k.public_key ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                         }`}
                       >
-                        <div className="space-y-1 min-w-0">
-                          <p className="font-bold text-foreground font-mono flex items-center gap-2">
+                        <span className="block space-y-1 min-w-0">
+                          <span className="block font-bold text-foreground font-mono flex items-center gap-2">
                             <span>🔑 {k.name}</span>
-                          </p>
-                          <p className="text-[11px] font-mono text-muted-foreground truncate">{k.public_key}</p>
-                        </div>
+                          </span>
+                          <span className="block text-[11px] font-mono text-muted-foreground truncate">{k.public_key}</span>
+                        </span>
                         {form.ssh_key === k.public_key && <Check className="size-4 text-primary shrink-0" />}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -776,22 +774,22 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {appTemplates.map(tpl => (
-                      <div
+                      <button type="button"
                         key={tpl.id}
-                        role="button" tabIndex={0} aria-pressed={form.template_preset === tpl.id} aria-label={tpl.title}
+                        aria-pressed={form.template_preset === tpl.id} aria-label={tpl.title}
                         onClick={() => setForm({ ...form, template_preset: tpl.id })}
-                        onKeyDown={(e) => { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); setForm({ ...form, template_preset: tpl.id }); } }}
-                        className={`p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
+
+                        className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
                           form.template_preset === tpl.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
                         }`}
                       >
-                        <div className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{tpl.icon}</div>
-                        <div className="space-y-0.5 min-w-0">
-                          <p className="font-bold text-foreground text-sm">{tpl.title}</p>
-                          <p className="text-[11px] text-muted-foreground">{tpl.desc}</p>
-                        </div>
+                        <span className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{tpl.icon}</span>
+                        <span className="block space-y-0.5 min-w-0">
+                          <span className="block font-bold text-foreground text-sm">{tpl.title}</span>
+                          <span className="block text-[11px] text-muted-foreground">{tpl.desc}</span>
+                        </span>
                         {form.template_preset === tpl.id && <Check className="size-5 text-primary shrink-0 ml-auto" />}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -934,7 +932,8 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
           </footer>
         </>
       )}
-    </div>
+      </div>
+    </NativeDialog>
   );
 }
 
