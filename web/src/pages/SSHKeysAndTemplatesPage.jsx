@@ -3,7 +3,7 @@ import { sshKeysQuery } from '../utils/queries';
 import { DataError, SkeletonRows } from '../components/ui/loading';
 import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { SectionNavigation } from '../components/ui/workspace';
+import { Disclosure, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Input, Textarea } from '../components/ui/primitives';
 import { Key, Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -102,12 +102,7 @@ export function SSHKeysAndTemplatesPage() {
             </Card>
           </section>
           <aside className="workspace-aside">
-            <Card className="workspace-panel">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Key className="size-4 text-amber-400" />
-                <span>{t('keys.manage')}</span>
-              </h2>
-
+            <Disclosure label={t('keys.addKey')}>
               <form onSubmit={handleAddKey} className="space-y-3 text-xs font-mono">
                 <div>
                   <label htmlFor="ssh-key-name">{t('keys.labelName')}</label>
@@ -136,7 +131,7 @@ export function SSHKeysAndTemplatesPage() {
                 </Button>
               </form>
 
-            </Card>
+            </Disclosure>
           </aside>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, Ellipsis, Loader2 } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Ellipsis, Loader2 } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './dropdown-menu';
 import { Button, Card } from './primitives';
 
@@ -31,6 +31,13 @@ export function SectionNavigation({ label, sections, value, onChange }) {
       ))}
     </nav>
   );
+}
+
+export function Disclosure({ label, children }) {
+  return <details className="workspace-disclosure">
+    <summary><span>{label}</span><ChevronDown aria-hidden="true" /></summary>
+    <div className="workspace-disclosure-content">{children}</div>
+  </details>;
 }
 
 export function FactPanel({ title, facts, children }) {

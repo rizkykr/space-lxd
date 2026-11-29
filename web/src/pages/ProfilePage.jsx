@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Card, Button, Field, FieldLabel, Input } from '../components/ui/primitives';
-import { Key, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Disclosure } from '../components/ui/workspace';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useAuth } from '../utils/authContext';
 
@@ -51,15 +52,18 @@ export function ProfilePage() {
         <p className="console-page-description">{t('profile.subtitle')}</p>
       </div>
 
-      <div className="workspace-layout refine-profile">
+      <div className="workspace-stack max-w-2xl">
+        <div className="workspace-aside">
+          <Card className="workspace-panel refine-profile-account">
+            <div className="workspace-account">
+              <span className="console-avatar" aria-hidden="true">{(user?.username || 'A')[0].toUpperCase()}</span>
+              <div><h2>{user?.username || 'admin'}</h2><p>{t('profile.role')}</p></div>
+            </div>
+          </Card>
+        </div>
         <section className="workspace-content">
-          <Card className="workspace-panel">
+          <Disclosure label={t('profile.changePassword')}>
             <form onSubmit={handleChangePassword} className="flex max-w-xl flex-col gap-4">
-              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Key className="size-4 text-primary" />
-                <span>{t('profile.changePassword')}</span>
-              </h3>
-
               {statusMsg.text && (
                 <div className={`p-3 rounded-md flex items-center gap-2 font-mono ${statusMsg.type === 'success' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-destructive/10 text-destructive border border-destructive/30'}`}>
                   {statusMsg.type === 'success' ? <CheckCircle2 className="size-4 shrink-0" /> : <AlertCircle className="size-4 shrink-0" />}
@@ -107,16 +111,9 @@ export function ProfilePage() {
                 {t('profile.updatePassword')}
               </Button>
             </form>
-          </Card>
+          </Disclosure>
         </section>
-        <aside className="workspace-aside">
-          <Card className="workspace-panel refine-profile-account">
-            <div className="workspace-account">
-              <span className="console-avatar" aria-hidden="true">{(user?.username || 'A')[0].toUpperCase()}</span>
-              <div><h2>{user?.username || 'admin'}</h2><p>{t('profile.role')}</p></div>
-            </div>
-          </Card>
-        </aside>
+
       </div>
     </div>
   );

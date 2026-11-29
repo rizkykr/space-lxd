@@ -27,6 +27,7 @@ export const TerminalSession = memo(function TerminalSession({ endpoint, backgro
     let resizeFrame;
     let lastSize;
     let canResize = false;
+    let focused = false;
     const dimensions = () => ({
       cols: Math.min(term.cols, 512),
       rows: Math.min(term.rows, 256),
@@ -50,7 +51,13 @@ export const TerminalSession = memo(function TerminalSession({ endpoint, backgro
       socket = new WebSocket(wsUrl(`${endpoint}&${query}`));
       socket.binaryType = 'arraybuffer';
 
-      socket.onopen = () => term.write('\r\n\x1b[32mConnected\x1b[0m\r\n');
+      socket.onopen = () => {
+        if (!focused && element.clientWidth > 0) {
+          focused = true;
+          term.focus();
+        }
+      };
+
       socket.onmessage = ({ data }) => {
         if (typeof data === 'string') {
           term.write(data);
@@ -63,7 +70,6 @@ export const TerminalSession = memo(function TerminalSession({ endpoint, backgro
         }
       };
       socket.onclose = () => {
-        term.write('\r\n\x1b[33mConnection closed. Reconnecting in 3s…\x1b[0m\r\n');
         reconnectTimer = setTimeout(connect, 3000);
       };
     }

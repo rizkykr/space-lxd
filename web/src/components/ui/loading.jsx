@@ -21,12 +21,11 @@ export function DataError({ retry }) {
   </Card>;
 }
 
-export function SkeletonRows({ count = 3, audit = false }) {
+export function SkeletonRows({ count = 3 }) {
   return <LoadingRegion className="grid gap-2">
     {Array.from({ length: count }, (_, index) => (
-      <div key={index} className={`grid grid-cols-3 items-center gap-4 border-b border-border px-4 py-3 ${audit ? 'sm:grid-cols-4' : ''}`}>
+      <div key={index} className="grid grid-cols-3 items-center gap-4 border-b border-border px-4 py-3">
         <Skeleton className="h-4 w-4/5" /><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-full" />
-        {audit && <Skeleton className="hidden h-4 w-4/5 sm:block" />}
       </div>
     ))}
   </LoadingRegion>;
@@ -43,13 +42,13 @@ export function FormSkeleton({ fields = 3 }) {
 export function PageSkeleton({ kind, view = 'list' }) {
   const entity = kind === 'instance' || kind === 'node';
   const heading = <div className="grid gap-2"><Skeleton className="h-8 w-2/3 max-w-xs" /><Skeleton className="h-4 w-full max-w-md" /></div>;
-  const rows = <Card><SkeletonRows audit={kind === 'logs'} /></Card>;
+  const rows = <Card><SkeletonRows /></Card>;
   const search = <Card className="flex justify-between gap-4 p-3"><Skeleton className="h-6 w-28" /><Skeleton className="h-9 w-2/5" /></Card>;
   const fields = <Card className="workspace-panel"><FormSkeleton /></Card>;
   const tabs = <Card className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-10" />)}</Card>;
 
   return <LoadingRegion className={kind === 'auth' ? 'console-page w-full max-w-md' : 'console-page'}>
-    {kind === 'overview' ? <Card className="workspace-panel min-h-52 justify-center">{heading}<Skeleton className="h-10 w-36" /></Card>
+    {kind === 'overview' ? <Card className="workspace-panel min-h-36 justify-center">{heading}<Skeleton className="h-10 w-36" /></Card>
       : entity ? <>
         <Skeleton className="h-11 w-36" />
         <div className="refine-entity-header">
@@ -59,7 +58,7 @@ export function PageSkeleton({ kind, view = 'list' }) {
         </div>
       </> : heading}
     {kind === 'overview' && <>
-      <div className="console-metric-grid">{[0, 1, 2].map(i => <Card key={i} className="p-4"><Skeleton className="h-16" /></Card>)}</div>
+      <div className="console-metric-grid console-summary-metrics">{[0, 1, 2].map(i => <Card key={i} className="p-4"><Skeleton className="h-10" /></Card>)}</div>
       <div className="workspace-layout">{rows}{fields}</div>
     </>}
     {kind === 'nodes' && <>
@@ -75,11 +74,12 @@ export function PageSkeleton({ kind, view = 'list' }) {
     {kind === 'instance' && <Card className="workspace-panel"><Skeleton className="h-6 w-1/2 max-w-60" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-40" />)}</div>
     </Card>}
-    {kind === 'monitoring' && <Card className="workspace-panel"><Skeleton className="h-6 w-1/2" /><div className="workspace-monitor-charts">{[0, 1, 2].map(i => <Skeleton key={i} className="h-32" />)}</div></Card>}
+    {kind === 'monitoring' && <Card className="workspace-panel"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-4 w-2/3" /><Skeleton className="h-11" /></Card>}
     {kind === 'logs' && <>{search}{rows}</>}
-    {(kind === 'settings' || kind === 'keys' || kind === 'profile') && <>
-      {kind !== 'profile' && tabs}
-      <div className="workspace-layout">{kind === 'keys' ? rows : fields}{fields}</div>
+    {kind === 'profile' && <div className="workspace-stack max-w-2xl"><Skeleton className="h-20" /><Skeleton className="h-11" /></div>}
+    {(kind === 'settings' || kind === 'keys') && <>
+      {tabs}
+      <div className="workspace-layout">{kind === 'keys' ? rows : fields}<Skeleton className="h-11" /></div>
     </>}
     {kind === 'auth' && fields}
   </LoadingRegion>;

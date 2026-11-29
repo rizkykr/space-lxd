@@ -1487,7 +1487,6 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 
 	if isWorker {
 		sessionID := ws.NewSessionID("term_")
-		_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[32m🔌 Opening direct WebSocket PTY Tunnel to LXD '%s' on Worker Node...\x1b[0m\r\n\r\n", instName)))
 
 		s.hub.RegisterTermSession(sessionID, conn, nodeID)
 		defer s.hub.UnregisterTermSession(sessionID)
@@ -1512,7 +1511,6 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 				_ = conn.WriteMessage(websocket.TextMessage, []byte("\x1b[31mInvalid worker IP; cannot SSH.\x1b[0m\r\n"))
 				return
 			}
-			_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[33m⚠️ Agent WS Tunnel unavailable (%v). Falling back to SSH tunnel (%s)...\x1b[0m\r\n\r\n", err, cleanIP)))
 
 			sshOpts := []string{
 				"-o", "StrictHostKeyChecking=accept-new",
@@ -1594,26 +1592,19 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 
 	nodeID := r.URL.Query().Get("nodeId")
 
-	// Look up node info from DB to display context
+	// Resolve the worker ID before relaying the shell.
 	nodes, _ := s.db.GetAllNodes()
-	var nodeIP, nodeName string
 	isMasterNode := true
 	for _, n := range nodes {
 		if (n.ID == nodeID || n.Name == nodeID) && !n.IsMaster {
 			isMasterNode = false
 			nodeID = n.ID // Normalize ID
-			nodeIP = n.IP
-			if strings.TrimSpace(n.CustomIPDomain) != "" {
-				nodeIP = strings.TrimSpace(n.CustomIPDomain)
-			}
-			nodeName = n.Name
 			break
 		}
 	}
 
 	if !isMasterNode {
 		sessionID := ws.NewSessionID("host_term_")
-		_ = conn.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("\x1b[32m🔌 Opening direct Host Shell WebSocket PTY Tunnel to Worker Node '%s' (%s)...\x1b[0m\r\n\r\n", nodeName, nodeIP)))
 
 		s.hub.RegisterTermSession(sessionID, conn, nodeID)
 		defer s.hub.UnregisterTermSession(sessionID)

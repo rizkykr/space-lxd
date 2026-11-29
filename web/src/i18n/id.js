@@ -204,6 +204,7 @@ export const id = {
   'dash.nodeCount': '1 Master, {n} Worker Node',
 
   // Monitoring
+  'mon.charts': 'Grafik penggunaan',
   'mon.title': 'Telemetri Resource Realtime',
   'mon.subtitle': 'Grafik penggunaan CPU, RAM, dan Network I/O seluruh Node Server',
   'mon.allNodes': 'Semua Node Server ({n})',
@@ -377,9 +378,8 @@ export const id = {
   'settings.systemUrl': 'Master Public Endpoint URL',
   'settings.systemPlaceholder': 'https://lxd.yourdomain.com atau http://192.168.1.100:9090',
   'settings.systemNote': 'Format: http://DOMAIN_ATAU_IP:PORT (tanpa trailing slash)',
-  'settings.domainSuccess': 'Verifikasi Domain Berhasil',
+  'settings.domainSuccess': 'Cocok dengan alamat dashboard ini',
   'settings.domainWarning': 'Peringatan Domain Tidak Sesuai',
-  'settings.domainMatch': "Dashboard saat ini diakses melalui domain sah '{origin}' yang 100% cocok dengan Master Endpoint!",
   'settings.domainMismatch': "Dashboard diakses melalui '{origin}', padahal Master Endpoint terdaftar sebagai '{url}'.",
   'settings.saveEndpoint': 'Simpan Master Endpoint URL',
   'settings.useCurrent': 'Gunakan URL saat ini ({url})',
@@ -424,7 +424,7 @@ export const id = {
   'logs.id': 'ID',
   'logs.action': 'Action Event',
   'logs.target': 'Target / Entitas',
-  'logs.detail': 'Deskripsi Detail',
+  'logs.detail': 'Detail',
   'logs.timestamp': 'Waktu',
   'logs.empty': 'Belum ada data audit log tercatat.',
 

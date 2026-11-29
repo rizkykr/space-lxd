@@ -2,7 +2,7 @@ import { DataError, PageSkeleton } from '../components/ui/loading';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { Link } from '@tanstack/react-router';
-import { EntityMenu } from '../components/ui/workspace';
+import { Disclosure, EntityMenu } from '../components/ui/workspace';
 import { DropdownMenuItem } from '../components/ui/dropdown-menu';
 import { Card, Button, Select } from '../components/ui/primitives';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
@@ -119,6 +119,12 @@ export function MonitoringPage() {
               </div>
 
               </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <span>{t('mon.cpu')} <strong className="text-foreground">{(node.cpu_usage_pct || 0).toFixed(1)}%</strong></span>
+                <span>{t('mon.ram')} <strong className="text-foreground">{((node.ram_used_mb || 0) / 1024).toFixed(1)} GB</strong></span>
+                <span>{t('mon.network')} <strong className="text-foreground">{t('mon.kbs', { n: (netRate[node.id] || 0).toFixed(1) })}</strong></span>
+              </div>
+              <Disclosure label={t('mon.charts')}>
               <div className="workspace-monitor-charts">
                 <div className="space-y-2">
                   <div className="flex justify-between text-xs font-mono">
@@ -146,6 +152,8 @@ export function MonitoringPage() {
                   <SVGSparklineChart points={netHistory[node.id] || []} color="#10b981" max={500} height={120} />
                 </div>
               </div>
+
+              </Disclosure>
 
               {isExpanded && (
                 <div className="workspace-monitor-expanded workspace-stack">

@@ -204,6 +204,7 @@ export const en = {
   'dash.nodeCount': '1 Master, {n} Worker Nodes',
 
   // Monitoring
+  'mon.charts': 'Usage charts',
   'mon.title': 'Realtime Resource Telemetry',
   'mon.subtitle': 'CPU, RAM, and Network I/O usage for all node servers',
   'mon.allNodes': 'All Node Servers ({n})',
@@ -377,9 +378,8 @@ export const en = {
   'settings.systemUrl': 'Master Public Endpoint URL',
   'settings.systemPlaceholder': 'https://lxd.yourdomain.com or http://192.168.1.100:9090',
   'settings.systemNote': 'Format: http://DOMAIN_OR_IP:PORT (no trailing slash)',
-  'settings.domainSuccess': 'Domain Verification Success',
+  'settings.domainSuccess': 'Matches this dashboard address',
   'settings.domainWarning': 'Domain Mismatch Warning',
-  'settings.domainMatch': "Dashboard is accessed through the valid domain '{origin}' which fully matches the Master Endpoint!",
   'settings.domainMismatch': "Dashboard is accessed through '{origin}', but the Master Endpoint is set to '{url}'.",
   'settings.saveEndpoint': 'Save Master Endpoint URL',
   'settings.useCurrent': 'Use current URL ({url})',
@@ -424,7 +424,7 @@ export const en = {
   'logs.id': 'ID',
   'logs.action': 'Action Event',
   'logs.target': 'Target / Entity',
-  'logs.detail': 'Detail Description',
+  'logs.detail': 'Details',
   'logs.timestamp': 'Timestamp',
   'logs.empty': 'No audit log data recorded yet.',
 

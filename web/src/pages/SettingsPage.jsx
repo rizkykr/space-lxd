@@ -3,7 +3,7 @@ import { settingsQuery } from '../utils/queries';
 import { DataError, PageSkeleton } from '../components/ui/loading';
 import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { FactPanel, SectionNavigation } from '../components/ui/workspace';
+import { Disclosure, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Select, Input } from '../components/ui/primitives';
 import { Globe, Sliders, Server, Save, AlertTriangle, CheckCircle2, Languages, Palette, Sun, Moon, Monitor } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -89,7 +89,7 @@ export function SettingsPage() {
       </div>
 
       {/* Domain Match Warning Banner */}
-      {!isDomainMatching && (
+      {activeTab === 'system' && !isDomainMatching && (
         <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm flex items-start gap-3 shadow-md">
           <AlertTriangle className="size-5 shrink-0 text-amber-400 mt-0.5" />
           <div className="space-y-1">
@@ -148,27 +148,10 @@ export function SettingsPage() {
                   </p>
                 </div>
 
-                {/* Live Domain Validation Card */}
-                <div className={`p-4 rounded-lg border font-mono text-xs space-y-2 ${isDomainMatching ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
-                  <div className="flex items-center gap-2">
-                    {isDomainMatching ? (
-                      <>
-                        <CheckCircle2 className="size-4 text-emerald-400" />
-                        <span className="font-bold text-emerald-200">{t('settings.domainSuccess')}</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="size-4 text-amber-400" />
-                        <span className="font-bold text-amber-800 dark:text-amber-200">{t('settings.domainWarning')}</span>
-                      </>
-                    )}
-                  </div>
-                  <p className="text-[11px] font-sans opacity-90">
-                    {isDomainMatching
-                      ? t('settings.domainMatch', { origin: currentOrigin })
-                      : t('settings.domainMismatch', { origin: currentOrigin, url: settings.master_public_url })}
-                  </p>
-                </div>
+                {isDomainMatching && <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  {t('settings.domainSuccess')}
+                </p>}
 
                 <div className="pt-2 flex justify-end">
                   <Button type="submit" disabled={loading}>
@@ -179,10 +162,12 @@ export function SettingsPage() {
               </form>
 
             </Card>
-            <FactPanel title={t('settings.sysArch')} facts={[
-              [t('settings.dbEngine'), t('settings.dbValue')],
-              [t('settings.agentTunnel'), t('settings.tunnelValue')],
-            ]} />
+            <Disclosure label={t('settings.sysArch')}>
+              <dl className="grid gap-3 text-sm">
+                <div><dt className="text-muted-foreground">{t('settings.dbEngine')}</dt><dd>{t('settings.dbValue')}</dd></div>
+                <div><dt className="text-muted-foreground">{t('settings.agentTunnel')}</dt><dd>{t('settings.tunnelValue')}</dd></div>
+              </dl>
+            </Disclosure>
           </>)}
 
           {/* TAB 2: TIMEZONE & REGION CONFIGURATION */}

@@ -241,12 +241,19 @@ try {
     await page.getByRole('table').getByRole('rowheader', { name: 'web-prod' }).waitFor();
     await page.getByLabel('Action Event').selectOption('LAUNCH_LXD');
     await assertFits(page, 'audit table');
+    await page.getByText('Instance created', { exact: true }).waitFor({ state: 'hidden' });
+    await page.getByText('Details', { exact: true }).click();
+    await page.getByText('Instance created', { exact: true }).waitFor();
     assert.equal(await page.getByRole('table').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'audit columns fit without sideways scrolling');
 
     await page.goto(base + '/monitoring');
     await page.getByRole('button', { name: 'Show Containers (2)' }).click();
     await page.getByRole('button', { name: 'Hide LXD Containers' }).waitFor();
     await assertFits(page, 'expanded monitoring');
+    const hostCharts = page.locator('details').filter({ hasText: 'Usage charts' }).first();
+    assert.equal(await hostCharts.evaluate(el => el.open), false);
+    await hostCharts.locator('summary').click();
+    assert.equal(await hostCharts.evaluate(el => el.open), true);
   }
 
   await mobile.getByRole('button', { name: 'Account menu' }).click();
@@ -317,6 +324,8 @@ try {
     const rows = document.querySelector('.xterm-rows');
     return rows?.textContent.includes(expected) && rows.textContent.includes('Unicode ✓') && rows.textContent.includes('user$ next-command');
   }, transcript);
+  assert.equal(await terminalPage.locator('.xterm-rows').getByText('Connected', { exact: true }).count(), 0);
+  assert.equal(await terminalPage.locator('.xterm-helper-textarea').evaluate(el => el === document.activeElement), true);
   const initialCols = Number(terminalURL.searchParams.get('cols'));
   const initialRows = Number(terminalURL.searchParams.get('rows'));
   assert.ok(initialCols > 10 && initialCols < 80);
@@ -412,6 +421,20 @@ try {
   await cached.getByRole('heading', { name: 'Global Cluster Settings' }).waitFor();
   assert.equal(settingsRequests, 1, 'settings page and wizard share one fresh cache');
   await cached.close();
+
+  for (const page of [desktop, mobile]) {
+    await page.goto(base + '/profile');
+    await page.getByText('Change Account Password', { exact: true }).waitFor();
+    await page.locator('#old_password').waitFor({ state: 'hidden' });
+    await page.getByText('Change Account Password', { exact: true }).click();
+    await page.locator('#old_password').waitFor();
+
+    await page.goto(base + '/templates');
+    await page.getByText('Add Public Key', { exact: true }).first().waitFor();
+    await page.locator('#ssh-key-name').waitFor({ state: 'hidden' });
+    await page.locator('summary').filter({ hasText: 'Add Public Key' }).click();
+    await page.locator('#ssh-key-name').waitFor();
+  }
 
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');

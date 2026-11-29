@@ -41,24 +41,23 @@ export function AuditLogsPage() {
         </Select>
       </div>
 
-      {logsQuery.isPending ? <Card><SkeletonRows audit /></Card> : !logsQuery.data && logsQuery.isError ? <DataError retry={logsQuery.refetch} /> : <Card className="refine-audit">
+      {logsQuery.isPending ? <Card><SkeletonRows /></Card> : !logsQuery.data && logsQuery.isError ? <DataError retry={logsQuery.refetch} /> : <Card className="refine-audit">
         <Table aria-label={t('logs.title')}>
           <thead><tr>
-            {['timestamp', 'action', 'target', 'detail'].map(key => <th scope="col" key={key} className={key === 'detail' ? 'refine-audit-detail' : undefined}>{t(`logs.${key}`)}</th>)}
+            {['timestamp', 'action', 'target'].map(key => <th scope="col" key={key}>{t(`logs.${key}`)}</th>)}
           </tr></thead>
           <tbody>
             {visibleLogs.map(({ id, action, target, detail, created_at }) => (
               <tr key={id}>
                 <td><time dateTime={created_at}>{created_at ? new Date(created_at).toLocaleString() : '—'}</time></td>
-                <td><Badge variant="secondary">{action}</Badge></td>
+                <td><Badge variant="secondary" title={action}>{action.replaceAll('_', ' ')}</Badge></td>
                 <th scope="row">
                   {target || '—'}
-                  {detail && <span className="refine-audit-inline-detail">{detail}</span>}
+                  {detail && <details className="audit-disclosure"><summary>{t('logs.detail')}</summary><p>{detail}</p></details>}
                 </th>
-                <td className="refine-audit-detail">{detail || '—'}</td>
               </tr>
             ))}
-            {visibleLogs.length === 0 && <tr><td colSpan={4}>{t('logs.empty')}</td></tr>}
+            {visibleLogs.length === 0 && <tr><td colSpan={3}>{t('logs.empty')}</td></tr>}
           </tbody>
         </Table>
       </Card>}
