@@ -1,5 +1,8 @@
 // English dictionary — default language.
 export const en = {
+  'console.loadError': 'Could not load this data.',
+  'console.nodeNotFound': 'Node {name} was not found.',
+  'console.retry': 'Try again',
   'console.overviewNav': 'Overview',
   'console.nodeFacts': 'Node details',
   'console.instanceFacts': 'Instance details',
@@ -289,6 +292,7 @@ export const en = {
   'detail.delete': 'Delete',
   'detail.tabOverview': 'Overview & Telemetry',
   'detail.tabConfig': 'Configuration & Limits',
+  'detail.snapshotsLabel': 'Snapshots',
   'detail.tabSnapshots': 'Snapshots ({n})',
   'detail.tabTerminal': 'Terminal Shell Console',
   'detail.specsTitle': 'Creation Specifications & Environment',

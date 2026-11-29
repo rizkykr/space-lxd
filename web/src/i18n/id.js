@@ -1,5 +1,8 @@
 // Indonesian dictionary.
 export const id = {
+  'console.loadError': 'Data ini gagal dimuat.',
+  'console.nodeNotFound': 'Node {name} tidak ditemukan.',
+  'console.retry': 'Coba lagi',
   'console.overviewNav': 'Ringkasan',
   'console.nodeFacts': 'Detail node',
   'console.instanceFacts': 'Detail instance',
@@ -289,6 +292,7 @@ export const id = {
   'detail.delete': 'Hapus',
   'detail.tabOverview': 'Overview & Telemetri',
   'detail.tabConfig': 'Konfigurasi & Limit',
+  'detail.snapshotsLabel': 'Snapshot',
   'detail.tabSnapshots': 'Snapshot ({n})',
   'detail.tabTerminal': 'Terminal Shell Console',
   'detail.specsTitle': 'Spesifikasi Pembuatan & Lingkungan OS',

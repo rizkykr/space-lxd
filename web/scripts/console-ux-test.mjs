@@ -312,6 +312,83 @@ try {
   await terminalPage.waitForFunction(expected => document.querySelector('.xterm-rows')?.textContent.includes(expected), transcript);
   await terminalPage.close();
 
+  const delayed = await makePage({ width: 390, height: 844 });
+  let snapshotSocket = Promise.withResolvers();
+  let fallbackRequests = 0;
+  let snapshotRequests = 0;
+  const sendSnapshots = Promise.withResolvers();
+  await delayed.routeWebSocket('**/ws/dashboard**', socket => { snapshotSocket.resolve(socket); });
+  await delayed.route('**/api/nodes', route => {
+    fallbackRequests += 1;
+    return route.fulfill({ json: sample });
+  });
+  await delayed.route('**/api/nodes/local-master/action', async route => {
+    assert.equal(route.request().postDataJSON().action, 'get_snapshots');
+    snapshotRequests += 1;
+    await sendSnapshots.promise;
+    await route.fulfill({ json: { snapshots: [] } });
+  });
+  await delayed.goto(base + '/lxds/local-master/web-prod');
+  await delayed.locator('main [data-loading-skeleton]').first().waitFor();
+  assert.equal(await delayed.getByText(/Instance not found/).count(), 0);
+  assert.equal(snapshotRequests, 0);
+  (await snapshotSocket.promise).send(JSON.stringify(sample));
+  await delayed.getByRole('heading', { name: 'web-prod' }).waitFor();
+  assert.equal(fallbackRequests, 0);
+  await delayed.getByRole('button', { name: 'Snapshots', exact: true }).click();
+  await delayed.locator('main [data-loading-skeleton]').first().waitFor();
+  sendSnapshots.resolve();
+  await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
+  assert.equal(snapshotRequests, 1);
+  await delayed.getByRole('button', { name: 'Overview & Telemetry' }).click();
+  await delayed.getByRole('button', { name: 'Snapshots (0)', exact: true }).click();
+  await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
+  assert.equal(snapshotRequests, 1, 'returning to a fresh tab must reuse the cached snapshot list');
+
+  snapshotSocket = Promise.withResolvers();
+  await delayed.goto(base + '/lxds/local-master/missing');
+  await delayed.locator('main [data-loading-skeleton]').first().waitFor();
+  (await snapshotSocket.promise).send(JSON.stringify(sample));
+  await delayed.getByText('Instance not found: missing').waitFor();
+  await delayed.close();
+
+  const fallback = await makePage({ width: 1440, height: 900 });
+  await fallback.routeWebSocket('**/ws/dashboard**', () => {});
+  let fallbackAttempts = 0;
+  await fallback.route('**/api/nodes', route => {
+    fallbackAttempts += 1;
+    return fallbackAttempts === 1 ? route.fulfill({ status: 403 }) : route.fulfill({ json: sample });
+  });
+  await fallback.goto(base + '/lxds/local-master/web-prod');
+  await fallback.getByRole('alert').filter({ hasText: 'Could not load this data.' }).waitFor();
+  assert.equal(await fallback.getByText(/Instance not found/).count(), 0);
+  await fallback.getByRole('button', { name: 'Try again' }).click();
+  await fallback.getByRole('heading', { name: 'web-prod' }).waitFor();
+  assert.equal(fallbackAttempts, 2);
+  await fallback.close();
+
+  const cached = await makePage({ width: 1440, height: 900 });
+  const settingsResponse = Promise.withResolvers();
+  let settingsRequests = 0;
+  await cached.route('**/api/settings', async route => {
+    settingsRequests += 1;
+    await settingsResponse.promise;
+    await route.fulfill({ json: { master_public_url: base } });
+  });
+  await cached.goto(base + '/settings');
+  await cached.locator('main [data-loading-skeleton]').first().waitFor();
+  assert.equal(await cached.getByRole('textbox', { name: 'Master Public Endpoint URL' }).count(), 0);
+  settingsResponse.resolve();
+  await cached.getByRole('heading', { name: 'Global Cluster Settings' }).waitFor();
+  await cached.getByRole('link', { name: 'Overview', exact: true }).click();
+  await cached.getByRole('button', { name: 'Create instance' }).click();
+  await cached.getByRole('dialog', { name: 'Create LXD Container Wizard' }).waitFor();
+  await cached.keyboard.press('Escape');
+  await cached.getByRole('link', { name: 'Cluster Settings' }).click();
+  await cached.getByRole('heading', { name: 'Global Cluster Settings' }).waitFor();
+  assert.equal(settingsRequests, 1, 'settings page and wizard share one fresh cache');
+  await cached.close();
+
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
   await login.goto(base + '/login');
   await login.locator('#login-password').waitFor();

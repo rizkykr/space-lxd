@@ -1,3 +1,4 @@
+import { DataError, PageSkeleton } from '../components/ui/loading';
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Activity, ArrowDownRight, ArrowRight, Box, Cpu, HardDrive, Layers3, MemoryStick, Plus, Search, Server } from 'lucide-react';
@@ -6,7 +7,7 @@ import { useOutletContext } from '../utils/outletContext';
 import { useI18n } from '../i18n';
 
 export function DashboardPage() {
-  const { nodes, connected, onOpenAddNode, onOpenCreateLXD } = useOutletContext();
+  const { nodes, clusterPending, clusterError, retryCluster, connected, onOpenAddNode, onOpenCreateLXD } = useOutletContext();
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const instances = nodes.flatMap(node => (node.instances ?? []).map(instance => ({ instance, node })));
@@ -32,6 +33,9 @@ export function DashboardPage() {
     [MemoryStick, 'console.memory', resources.ram, resources.ramTotal, 1024],
     [HardDrive, 'console.storage', resources.disk, resources.diskTotal, 1],
   ];
+
+  if (clusterPending) return <PageSkeleton kind="overview" />;
+  if (clusterError) return <DataError retry={retryCluster} />;
 
   return (
     <div className="console-overview">

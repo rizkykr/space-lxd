@@ -1,3 +1,4 @@
+import { DataError, PageSkeleton } from '../components/ui/loading';
 import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { Link } from '@tanstack/react-router';
@@ -6,7 +7,7 @@ import { Plus, ArrowRight, Server, LayoutGrid, List, Search, Edit2, Check, X, Lo
 import { useI18n } from '../i18n';
 
 export function NodesPage() {
-  const { nodes, addToast, onOpenAddNode } = useOutletContext();
+  const { nodes, clusterPending, clusterError, retryCluster, addToast, onOpenAddNode } = useOutletContext();
   const { t } = useI18n();
 
   const [view, setView] = useState(() => localStorage.getItem('space-lxd-node-view') === 'grid' ? 'grid' : 'list');
@@ -44,6 +45,9 @@ export function NodesPage() {
       setLoadingNodeId(null);
     }
   };
+
+  if (clusterPending) return <PageSkeleton kind="nodes" view={view} />;
+  if (clusterError) return <DataError retry={retryCluster} />;
 
   return (
     <div className="console-page">

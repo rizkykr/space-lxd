@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createRootRoute, createRoute, createRouter, RouterProvider, Outlet, Navigate } from '@tanstack/react-router';
-import { RefreshCw } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiQuery } from './utils/queries';
+import { DataError, PageSkeleton } from './components/ui/loading';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
+import { AuthLayout } from './components/layout/AuthLayout';
 import { ProtectedLayout } from './components/layout/ProtectedLayout';
 import { AuthContext, useAuth } from './utils/authContext';
 
@@ -18,17 +21,8 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const SetupPage = lazy(() => import('./pages/SetupPage'));
 
-function PageLoader() {
-  return (
-    <div className="min-h-[50vh] flex items-center justify-center text-muted-foreground font-mono text-xs">
-      <div className="flex items-center gap-3"><RefreshCw className="size-5 animate-spin text-primary" /><span>Loading...</span></div>
-    </div>
-  );
-}
-
-// Code-split a page behind the shared loader.
-const page = (Component) => () => (
-  <Suspense fallback={<PageLoader />}><Component /></Suspense>
+const page = (Component, kind) => () => (
+  <Suspense fallback={<PageSkeleton kind={kind} />}><Component /></Suspense>
 );
 
 function AppLayout() {
@@ -41,13 +35,13 @@ function AppLayout() {
 function SetupRoute() {
   const { setupRequired, onLoginSuccess } = useAuth();
   if (!setupRequired) return <Navigate to="/" replace />;
-  return <SetupPage onSetupComplete={onLoginSuccess} />;
+  return <Suspense fallback={<AuthLayout setup><PageSkeleton kind="auth" /></AuthLayout>}><SetupPage onSetupComplete={onLoginSuccess} /></Suspense>;
 }
 
 function LoginRoute() {
   const { token, onLoginSuccess } = useAuth();
   if (token) return <Navigate to="/" replace />;
-  return <LoginPage onLoginSuccess={onLoginSuccess} />;
+  return <Suspense fallback={<AuthLayout><PageSkeleton kind="auth" /></AuthLayout>}><LoginPage onLoginSuccess={onLoginSuccess} /></Suspense>;
 }
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
@@ -64,16 +58,16 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupRoute }),
   createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginRoute }),
   appLayoutRoute.addChildren([
-    createRoute({ getParentRoute: () => appLayoutRoute, path: '/', component: page(DashboardPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'monitoring', component: page(MonitoringPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes', component: page(NodesPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes/$nodeId', component: page(NodeLXDsPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: '/', component: page(DashboardPage, 'overview') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'monitoring', component: page(MonitoringPage, 'monitoring') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes', component: page(NodesPage, 'nodes') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes/$nodeId', component: page(NodeLXDsPage, 'node') }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds', component: () => <Navigate to="/nodes" replace /> }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds/$nodeId/$lxdName', component: page(LXDDetailPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'templates', component: page(SSHKeysAndTemplatesPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'logs', component: page(AuditLogsPage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'profile', component: page(ProfilePage) }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'settings', component: page(SettingsPage) }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds/$nodeId/$lxdName', component: page(LXDDetailPage, 'instance') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'templates', component: page(SSHKeysAndTemplatesPage, 'keys') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'logs', component: page(AuditLogsPage, 'logs') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'profile', component: page(ProfilePage, 'profile') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'settings', component: page(SettingsPage, 'settings') }),
   ]),
   createRoute({ getParentRoute: () => rootRoute, path: '$', component: () => <Navigate to="/" replace /> }),
 ]);
@@ -83,50 +77,47 @@ const router = createRouter({ routeTree, defaultPreload: 'intent' });
 export default function App() {
   const { setLanguage } = useI18n();
   const { setTheme } = useTheme();
-  const [setupRequired, setSetupRequired] = useState(false);
+  const queryClient = useQueryClient();
+  const authStatus = useQuery(apiQuery(['auth-status'], '/api/auth/status', { staleTime: Infinity }));
+  const setupRequired = authStatus.data?.setup_completed === false;
   const [token, setToken] = useState(localStorage.getItem('lxd_token') || '');
   const [user, setUser] = useState(() => { try { return JSON.parse(localStorage.getItem('lxd_user') || 'null'); } catch { return null; } });
-  const [authLoading, setAuthLoading] = useState(true);
-
   useEffect(() => {
-    fetch('/api/auth/status').then(r => r.json()).then(d => {
-      if (!d.setup_completed) setSetupRequired(true);
-      if (d.language && !localStorage.getItem('lxd_lang')) setLanguage(d.language);
-      if (d.theme && !localStorage.getItem('lxd_theme')) setTheme(d.theme);
-    }).catch(console.error).finally(() => setAuthLoading(false));
-  }, [setLanguage, setTheme]);
+    const { language, theme } = authStatus.data ?? {};
+    if (language && !localStorage.getItem('lxd_lang')) setLanguage(language);
+    if (theme && !localStorage.getItem('lxd_theme')) setTheme(theme);
+  }, [authStatus.data, setLanguage, setTheme]);
 
   const handleLoginSuccess = useCallback((t, u) => {
-    setSetupRequired(false);
+    queryClient.setQueryData(['auth-status'], previous => ({ ...previous, setup_completed: true }));
     setToken(t);
     setUser(u);
     localStorage.setItem('lxd_token', t);
     localStorage.setItem('lxd_user', JSON.stringify(u));
-  }, []);
+  }, [queryClient]);
 
   const handleLogout = useCallback(() => {
     setToken('');
     setUser(null);
     localStorage.removeItem('lxd_token');
     localStorage.removeItem('lxd_user');
-  }, []);
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'auth-status' });
+  }, [queryClient]);
 
   const auth = useMemo(
     () => ({ setupRequired, token, user, onLoginSuccess: handleLoginSuccess, onLogout: handleLogout }),
     [setupRequired, token, user, handleLoginSuccess, handleLogout],
   );
 
-  if (authLoading) return (
-    <div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground font-mono text-xs">
-      <div className="flex items-center gap-3"><RefreshCw className="size-5 animate-spin text-primary" /><span>Initializing Space LXD Engine...</span></div>
+  if (authStatus.isPending || (!authStatus.data && authStatus.isError)) return (
+    <div className="mx-auto max-w-md p-5 pt-[15vh]">
+      {authStatus.isPending ? <PageSkeleton kind="auth" /> : <DataError retry={authStatus.refetch} />}
     </div>
   );
 
   return (
     <AuthContext.Provider value={auth}>
-      <Suspense fallback={<PageLoader />}>
-        <RouterProvider router={router} />
-      </Suspense>
+      <RouterProvider router={router} />
     </AuthContext.Provider>
   );
 }

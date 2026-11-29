@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { sshKeysQuery } from '../utils/queries';
+import { DataError, SkeletonRows } from '../components/ui/loading';
+import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Input, Textarea } from '../components/ui/primitives';
@@ -8,19 +11,12 @@ import { useI18n } from '../i18n';
 export function SSHKeysAndTemplatesPage() {
   const { t } = useI18n();
   const [section, setSection] = useState('keys');
-  const [sshKeys, setSshKeys] = useState([]);
+  const queryClient = useQueryClient();
+  const keys = useQuery({ ...sshKeysQuery, enabled: section === 'keys' });
+  const sshKeys = Array.isArray(keys.data) ? keys.data : [];
   const [keyForm, setKeyForm] = useState({ name: '', public_key: '' });
   const [loading, setLoading] = useState(false);
   const { addToast } = useOutletContext();
-
-  const fetchKeys = async () => {
-    try {
-      const res = await fetch('/api/ssh-keys');
-      if (res.ok) setSshKeys(await res.json());
-    } catch (e) { console.error(e); }
-  };
-
-  useEffect(() => { fetchKeys(); }, []);
 
   const handleAddKey = async (e) => {
     e.preventDefault();
@@ -34,7 +30,7 @@ export function SSHKeysAndTemplatesPage() {
       if (res.ok) {
         addToast('success', t('keys.added', { name: keyForm.name }));
         setKeyForm({ name: '', public_key: '' });
-        fetchKeys();
+        void queryClient.invalidateQueries({ queryKey: sshKeysQuery.queryKey });
       } else {
         addToast('error', await res.text());
       }
@@ -42,6 +38,16 @@ export function SSHKeysAndTemplatesPage() {
       addToast('error', e.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteKey = async (id) => {
+    try {
+      const response = await fetch(`/api/ssh-keys?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(await response.text());
+      void queryClient.invalidateQueries({ queryKey: sshKeysQuery.queryKey });
+    } catch (error) {
+      addToast('error', error.message);
     }
   };
 
@@ -71,7 +77,7 @@ export function SSHKeysAndTemplatesPage() {
         <div className="workspace-layout workspace-key-layout">
           <section className="workspace-content">
             <Card className="workspace-panel">
-              <div className="space-y-2 pt-2">
+              {keys.isPending ? <SkeletonRows /> : !keys.data && keys.isError ? <DataError retry={keys.refetch} /> : <div className="space-y-2 pt-2">
                 <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono">
                   {t('keys.registered', { n: sshKeys.length })}
                 </h3>
@@ -87,12 +93,12 @@ export function SSHKeysAndTemplatesPage() {
                       <div className="flex items-center gap-2">
                         <Badge variant="outline">{t('keys.registeredBadge')}</Badge>
                         <button title="Remove key" className="entity-edit text-destructive hover:underline" aria-label={t('console.removeKey', { name: k.name })}
-                          onClick={async () => { await fetch(`/api/ssh-keys?id=${k.id}`, { method: 'DELETE' }); fetchKeys(); }}>✕</button>
+                          onClick={() => handleDeleteKey(k.id)}>✕</button>
                       </div>
                     </div>
                   ))
                 )}
-              </div>
+              </div>}
             </Card>
           </section>
           <aside className="workspace-aside">

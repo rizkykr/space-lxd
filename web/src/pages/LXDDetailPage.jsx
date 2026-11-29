@@ -1,3 +1,6 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { nodeActionQuery } from '../utils/queries';
+import { DataError, PageSkeleton, FormSkeleton, SkeletonRows, Skeleton } from '../components/ui/loading';
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
@@ -12,7 +15,7 @@ import { useI18n } from '../i18n';
 export function LXDDetailPage() {
   const { nodeId, lxdName } = useParams({ strict: false });
   const navigate = useNavigate();
-  const { nodes, connected, addToast } = useOutletContext();
+  const { nodes, clusterPending, clusterError, retryCluster, clusterSampleAt, connected, addToast } = useOutletContext();
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -44,9 +47,9 @@ export function LXDDetailPage() {
     }
     setMemorySeries(previous => ({
       key: instanceKey,
-      points: [...(previous.key === instanceKey ? previous.points.slice(-59) : []), lxdItem.ram_used_mb],
+      points: [...(previous.key === instanceKey ? previous.points.slice(-59) : []), memoryMB],
     }));
-  }, [instanceKey, lxdItem, memoryAvailable]);
+  }, [instanceKey, memoryMB, memoryAvailable, clusterSampleAt]);
 
 
   const [configForm, setConfigForm] = useState({
@@ -60,7 +63,11 @@ export function LXDDetailPage() {
     schedule_cron: '0 0 * * *',
     retention_days: 7
   });
-  const [snapshots, setSnapshots] = useState([]);
+  const queryClient = useQueryClient();
+  const snapshotOptions = nodeActionQuery(nodeId, 'get_snapshots', { name: lxdName });
+  const snapshotQuery = useQuery({ ...snapshotOptions, enabled: Boolean(lxdItem) && activeTab === 'snapshots' });
+  const snapshots = Array.isArray(snapshotQuery.data?.snapshots) ? snapshotQuery.data.snapshots : [];
+  const refreshSnapshots = () => queryClient.invalidateQueries({ queryKey: snapshotOptions.queryKey });
   const [newSnapName, setNewSnapName] = useState('');
 
   // sync config form once the real instance data arrives
@@ -74,35 +81,14 @@ export function LXDDetailPage() {
     }
   }, [lxdItem?.name, lxdItem?.ram_limit_mb, lxdItem?.cpu_cores, lxdItem?.autostart]);
 
-  const fetchSnapshotsData = async () => {
-    try {
-      const res = await fetch(`/api/nodes/${nodeId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'get_snapshots', name: lxdName })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setSnapConfig({
-          enabled: !!data.enabled,
-          schedule_cron: data.schedule_cron || '0 0 * * *',
-          retention_days: data.retention_days || 7
-        });
-        if (Array.isArray(data.snapshots)) {
-          setSnapshots(data.snapshots.map(s => ({
-            name: s.name,
-            created_at: s.created_at ? new Date(s.created_at).toLocaleString() : ''
-          })));
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
   useEffect(() => {
-    fetchSnapshotsData();
-  }, [nodeId, lxdName]);
+    if (!snapshotQuery.data) return;
+    setSnapConfig({
+      enabled: !!snapshotQuery.data.enabled,
+      schedule_cron: snapshotQuery.data.schedule_cron || '0 0 * * *',
+      retention_days: snapshotQuery.data.retention_days || 7,
+    });
+  }, [snapshotQuery.data]);
 
   const handleAction = async (action) => {
     setLoadingAction(action);
@@ -182,7 +168,7 @@ export function LXDDetailPage() {
       });
       if (res.ok) {
         addToast('success', t('detail.scheduleSaved', { name: lxdName }));
-        fetchSnapshotsData();
+        void refreshSnapshots();
       } else {
         addToast('error', await res.text());
       }
@@ -206,7 +192,7 @@ export function LXDDetailPage() {
       if (res.ok) {
         addToast('success', t('detail.snapshotCreated', { name: snapName }));
         setNewSnapName('');
-        fetchSnapshotsData();
+        void refreshSnapshots();
       } else {
         addToast('error', await res.text());
       }
@@ -257,7 +243,7 @@ export function LXDDetailPage() {
       });
       if (res.ok) {
         addToast('success', t('detail.snapshotDeleted', { name: snapName }));
-        fetchSnapshotsData();
+        void refreshSnapshots();
       } else {
         addToast('error', await res.text());
       }
@@ -277,6 +263,10 @@ export function LXDDetailPage() {
       onConfirm: () => handleDeleteSnapshot(snapName)
     });
   };
+
+  if (clusterPending) return <PageSkeleton kind="instance" />;
+  if (clusterError) return <DataError retry={retryCluster} />;
+  if (targetNode && (!Array.isArray(targetNode.instances) || targetNode.status === 'offline') && !lxdItem) return <DataError retry={retryCluster} />;
 
   if (!lxdItem) {
     return (
@@ -379,7 +369,7 @@ export function LXDDetailPage() {
           <SectionNavigation label={t('console.navigation')} value={activeTab} onChange={selectSection} sections={[
             ['overview', t('detail.tabOverview'), Activity],
             ['config', t('detail.tabConfig'), Sliders],
-            ['snapshots', t('detail.tabSnapshots', { n: snapshots.length }), Camera],
+            ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
             ['terminal', t('detail.tabTerminal'), Terminal],
           ]} />
           {/* Tab 1: Overview */}
@@ -460,7 +450,7 @@ export function LXDDetailPage() {
                   <SVGSparklineChart points={memoryPoints} color="hsl(var(--primary))"
                     max={Math.max(lxdItem.ram_limit_mb || 0, ...memoryPoints, 1)} height={120}
                     label={t('console.instanceMemory')} />
-                ) : <p role="status" className="console-empty">{t(memoryAvailable ? 'console.telemetryWaiting' : 'console.telemetryUnavailable')}</p>}
+                ) : memoryAvailable ? <Skeleton className="h-32 w-full" /> : <p role="status" className="console-empty">{t('console.telemetryUnavailable')}</p>}
               </Card>
             </div>
           )}
@@ -513,7 +503,12 @@ export function LXDDetailPage() {
           )}
 
           {/* Tab 3: Automated Snapshots Schedule & Easy Restore */}
-          {activeTab === 'snapshots' && (
+          {activeTab === 'snapshots' && (snapshotQuery.isPending ? (
+            <div className="workspace-stack">
+              <Card className="workspace-panel"><Skeleton className="h-6 w-1/2" /><SkeletonRows /></Card>
+              <Card className="workspace-panel"><FormSkeleton /></Card>
+            </div>
+          ) : !snapshotQuery.data && snapshotQuery.isError ? <DataError retry={snapshotQuery.refetch} /> : (
             <div className="workspace-stack">
               <Card className="workspace-panel">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-3">
@@ -555,7 +550,7 @@ export function LXDDetailPage() {
                             <p className="text-foreground font-bold flex items-center gap-2">
                               <span>📸 {s.name}</span>
                             </p>
-                            <p className="text-[11px] text-muted-foreground">{t('detail.snapCreated', { date: s.created_at })}</p>
+                            <p className="text-[11px] text-muted-foreground">{t('detail.snapCreated', { date: s.created_at ? new Date(s.created_at).toLocaleString() : '' })}</p>
                           </div>
 
                           <div className="flex items-center gap-2 font-sans shrink-0">
@@ -642,7 +637,7 @@ export function LXDDetailPage() {
                 </form>
               </Card>
             </div>
-          )}
+          ))}
 
           {/* Tab 4: Terminal Shell Console (Persisted in DOM for continuous PTY session) */}
           <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>

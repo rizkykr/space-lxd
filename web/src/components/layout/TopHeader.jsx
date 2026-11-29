@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery } from '../../utils/queries';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button } from '../ui/primitives';
 import {
@@ -21,7 +23,10 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const navigate = useNavigate();
   const username = user?.username || 'admin';
 
-  const [versionInfo, setVersionInfo] = useState(null);
+  const { data: versionInfo } = useQuery(apiQuery(['system-version'], '/api/system/version', {
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  }));
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateLogs, setUpdateLogs] = useState([]);
@@ -34,24 +39,6 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
     const log = updateLogRef.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [updateLogs]);
-
-  useEffect(() => {
-    fetchVersionInfo();
-    const interval = setInterval(fetchVersionInfo, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const fetchVersionInfo = async () => {
-    try {
-      const res = await fetch('/api/system/version');
-      if (res.ok) {
-        const data = await res.json();
-        setVersionInfo(data);
-      }
-    } catch (e) {
-      console.error('Failed to check version:', e);
-    }
-  };
 
   const handleStartUpdate = async () => {
     setUpdating(true);

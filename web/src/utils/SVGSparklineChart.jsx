@@ -1,9 +1,10 @@
+import { Skeleton } from '../components/ui/loading';
 import React, { useId } from 'react';
 
 export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, height = 130, label }) {
   const gradId = useId();
   if (!points || points.length < 2) {
-    return <div className="h-32 bg-background/50 rounded-lg flex items-center justify-center text-xs text-muted-foreground font-mono">Telemetry graph initializing...</div>;
+    return <Skeleton className="h-32 w-full" />;
   }
 
   const width = 500;

@@ -10,32 +10,35 @@ export function ProfilePage() {
   const [passForm, setPassForm] = useState({ old_password: '', new_password: '', confirm_password: '' });
   const [statusMsg, setStatusMsg] = useState({ type: '', text: '' });
 
+  const [submitting, setSubmitting] = useState(false);
+
   const handleChangePassword = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setStatusMsg({ type: '', text: '' });
 
     if (passForm.new_password !== passForm.confirm_password) {
       return setStatusMsg({ type: 'error', text: t('profile.passwordMismatch') });
     }
 
+    setSubmitting(true);
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const response = await fetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: user.username,
           old_password: passForm.old_password,
-          new_password: passForm.new_password
-        })
+          new_password: passForm.new_password,
+        }),
       });
-      if (res.ok) {
-        setStatusMsg({ type: 'success', text: t('profile.passwordUpdated') });
-        setPassForm({ old_password: '', new_password: '', confirm_password: '' });
-      } else {
-        setStatusMsg({ type: 'error', text: await res.text() });
-      }
+      if (!response.ok) throw new Error(await response.text());
+      setStatusMsg({ type: 'success', text: t('profile.passwordUpdated') });
+      setPassForm({ old_password: '', new_password: '', confirm_password: '' });
     } catch (e) {
       setStatusMsg({ type: 'error', text: e.message });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -100,7 +103,7 @@ export function ProfilePage() {
                 />
               </Field>
 
-              <Button type="submit">
+              <Button type="submit" disabled={submitting} aria-busy={submitting}>
                 {t('profile.updatePassword')}
               </Button>
             </form>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useFocusTrap } from '../../utils/useFocusTrap';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiQuery, clusterKey, requestJSON } from '../../utils/queries';
 import { Outlet } from '@tanstack/react-router';
 import { OutletContext } from '../../utils/outletContext';
 import { Sidebar } from './Sidebar';
@@ -12,11 +14,24 @@ import { wsUrl } from '../../utils/api';
 import { useI18n } from '../../i18n';
 import { useAuth } from '../../utils/authContext';
 
+const emptyNodes = [];
+
 export function ProtectedLayout() {
   const { t } = useI18n();
   const { user, onLogout } = useAuth();
-  const [nodes, setNodes] = useState([]);
+  const queryClient = useQueryClient();
+  const [useSnapshotFallback, setUseSnapshotFallback] = useState(false);
   const [connected, setConnected] = useState(false);
+  const cluster = useQuery(apiQuery(clusterKey, '/api/nodes', {
+    enabled: useSnapshotFallback && !connected,
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const snapshot = await requestJSON('/api/nodes', { signal });
+      if (!Array.isArray(snapshot)) throw new Error('Invalid cluster snapshot');
+      return snapshot;
+    },
+  }));
+  const nodes = cluster.data ?? emptyNodes;
   const navigationRef = useRef(null);
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [createTarget, setCreateTarget] = useState(null);
@@ -48,23 +63,29 @@ export function ProtectedLayout() {
     return () => document.removeEventListener('keydown', onKey);
   }, [mobileNavOpen]);
 
-  // Realtime cluster state: pushed exclusively over the dashboard WebSocket
-  // (no HTTP polling / manual refresh).
+  // Use HTTP once as a fallback when the first realtime snapshot is delayed.
   useEffect(() => {
     let socket;
     let retryTimer;
     let closed = false;
+    const fallbackTimer = setTimeout(() => setUseSnapshotFallback(true), 3500);
 
     const connect = () => {
       socket = new WebSocket(wsUrl('/ws/dashboard'));
       socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (Array.isArray(data)) { setNodes(data); setConnected(true); }
+          if (Array.isArray(data)) {
+            clearTimeout(fallbackTimer);
+            void queryClient.cancelQueries({ queryKey: clusterKey }, { revert: false });
+            queryClient.setQueryData(clusterKey, data);
+            setConnected(true);
+          }
         } catch (e) {}
       };
       socket.onclose = () => {
         setConnected(false);
+        setUseSnapshotFallback(true);
         if (!closed) retryTimer = setTimeout(connect, 5000);
       };
       socket.onerror = () => socket && socket.close();
@@ -74,12 +95,13 @@ export function ProtectedLayout() {
     return () => {
       closed = true;
       clearTimeout(retryTimer);
+      clearTimeout(fallbackTimer);
       if (socket) {
         socket.onclose = null;
         socket.close();
       }
     };
-  }, []);
+  }, [queryClient]);
 
   const handleOpenAddNode = async () => {
     try {
@@ -137,6 +159,10 @@ export function ProtectedLayout() {
             value={{
               nodes,
               connected,
+              clusterSampleAt: cluster.dataUpdatedAt,
+              clusterPending: !cluster.data && !cluster.isError,
+              clusterError: !cluster.data && cluster.isError,
+              retryCluster: cluster.refetch,
               addToast,
               onOpenAddNode: handleOpenAddNode,
               onOpenCreateLXD: (nodeId) => setCreateTarget(typeof nodeId === 'string' ? nodeId : '')

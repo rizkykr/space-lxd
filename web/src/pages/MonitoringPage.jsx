@@ -1,3 +1,4 @@
+import { DataError, PageSkeleton } from '../components/ui/loading';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useNavigate } from '@tanstack/react-router';
@@ -8,7 +9,7 @@ import { LineChart, ChevronDown, ChevronUp, Terminal, Play, Square, Sliders } fr
 import { useI18n } from '../i18n';
 
 export function MonitoringPage() {
-  const { nodes, addToast } = useOutletContext();
+  const { nodes, clusterPending, clusterError, retryCluster, clusterSampleAt, addToast } = useOutletContext();
   const navigate = useNavigate();
   const { t } = useI18n();
 
@@ -42,7 +43,7 @@ export function MonitoringPage() {
       setNetRate(prev => ({ ...prev, [n.id]: rate }));
       setNetHistory(prev => ({ ...prev, [n.id]: [...(prev[n.id] || []), rate].slice(-20) }));
     });
-  }, [nodes]);
+  }, [nodes, clusterSampleAt]);
 
   const toggleExpandNode = (nodeId) => {
     setExpandedNodes(prev => ({ ...prev, [nodeId]: !prev[nodeId] }));
@@ -66,6 +67,9 @@ export function MonitoringPage() {
       addToast('error', e.message);
     }
   };
+
+  if (clusterPending) return <PageSkeleton kind="monitoring" />;
+  if (clusterError) return <DataError retry={retryCluster} />;
 
   return (
     <div className="console-page">

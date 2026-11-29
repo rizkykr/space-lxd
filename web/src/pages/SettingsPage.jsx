@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { settingsQuery } from '../utils/queries';
+import { DataError, PageSkeleton } from '../components/ui/loading';
+import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { FactPanel, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Select, Input } from '../components/ui/primitives';
@@ -13,37 +16,19 @@ export function SettingsPage() {
   const [activeTab, setActiveTab] = useState('system');
   const [loading, setLoading] = useState(false);
 
-  const [settings, setSettings] = useState({
-    master_public_url: window.location.origin,
+  const queryClient = useQueryClient();
+  const settingsData = useQuery(settingsQuery);
+  const [draft, setSettings] = useState(null);
+  const settings = draft ?? {
     global_timezone: 'Asia/Jakarta',
     default_ram_gb: '2',
     default_cpu_cores: '2',
     default_disk_gb: '20',
-    language: lang || 'en',
-    theme: theme || 'system'
-  });
-
-  const fetchSettings = async () => {
-    try {
-      const res = await fetch('/api/settings');
-      if (res.ok) {
-        const data = await res.json();
-        setSettings(prev => ({
-          ...prev,
-          ...data,
-          master_public_url: data.master_public_url || window.location.origin,
-          language: data.language || lang || 'en',
-          theme: theme || data.theme || 'system'
-        }));
-      }
-    } catch (e) {
-      console.error(e);
-    }
+    ...settingsData.data,
+    master_public_url: settingsData.data?.master_public_url || window.location.origin,
+    language: settingsData.data?.language || lang || 'en',
+    theme: theme || settingsData.data?.theme || 'system',
   };
-
-  useEffect(() => {
-    fetchSettings();
-  }, []);
 
   const currentOrigin = window.location.origin;
   const isDomainMatching = !settings.master_public_url ||
@@ -66,7 +51,9 @@ export function SettingsPage() {
         if (settings.theme && settings.theme !== theme) {
           setTheme(settings.theme);
         }
-        fetchSettings();
+        queryClient.setQueryData(settingsQuery.queryKey, settings);
+        setSettings(null);
+        void queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey });
       } else {
         addToast('error', await res.text());
       }
@@ -88,6 +75,9 @@ export function SettingsPage() {
     { value: 'America/New_York', label: '🇺🇸 America/New_York (EST - UTC-5)' },
     { value: 'America/Los_Angeles', label: '🇺🇸 America/Los_Angeles (PST - UTC-8)' }
   ];
+
+  if (settingsData.isPending) return <PageSkeleton kind="settings" />;
+  if (!settingsData.data && settingsData.isError) return <DataError retry={settingsData.refetch} />;
 
   return (
     <div className="console-page">

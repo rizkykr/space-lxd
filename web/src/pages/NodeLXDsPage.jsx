@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { nodeActionQuery } from '../utils/queries';
+import { DataError, PageSkeleton, FormSkeleton, SkeletonRows } from '../components/ui/loading';
+import React, { useState } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { Link, useParams, useNavigate } from '@tanstack/react-router';
 import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
@@ -13,7 +16,7 @@ import { useI18n } from '../i18n';
 export function NodeLXDsPage() {
   const { nodeId } = useParams({ strict: false });
   const navigate = useNavigate();
-  const { nodes, addToast, onOpenCreateLXD } = useOutletContext();
+  const { nodes, clusterPending, clusterError, retryCluster, addToast, onOpenCreateLXD } = useOutletContext();
   const { t } = useI18n();
 
   const [activeTab, setActiveTab] = useState('containers');
@@ -136,9 +139,14 @@ export function NodeLXDsPage() {
   const [domainLoading, setDomainLoading] = useState(false);
 
   // Hardware & Benchmark State
-  const [hardware, setHardware] = useState(null);
+  const hardwareQuery = useQuery({
+    ...nodeActionQuery(nodeId, 'get_hardware'),
+    enabled: activeTab === 'hardware' && Boolean(targetNode),
+    staleTime: 120_000,
+  });
+  const hardware = hardwareQuery.data;
+  const loadingHardware = hardwareQuery.isFetching;
   const [benchmark, setBenchmark] = useState(null);
-  const [loadingHardware, setLoadingHardware] = useState(false);
   const [loadingBenchmark, setLoadingBenchmark] = useState(false);
 
   const postAction = async (action) => {
@@ -149,17 +157,6 @@ export function NodeLXDsPage() {
     });
     if (!res.ok) throw new Error(await res.text());
     return res.json();
-  };
-
-  const loadHardware = async () => {
-    setLoadingHardware(true);
-    try {
-      setHardware(await postAction('get_hardware'));
-    } catch (e) {
-      addToast('error', `${t('bench.hardwareError')}: ${e.message}`);
-    } finally {
-      setLoadingHardware(false);
-    }
   };
 
   const runBenchmark = async () => {
@@ -173,11 +170,6 @@ export function NodeLXDsPage() {
       setLoadingBenchmark(false);
     }
   };
-
-  useEffect(() => {
-    if (activeTab === 'hardware' && !hardware) loadHardware();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
 
   const fmt = (n, digits = 1) => {
     if (n == null || isNaN(n)) return '—';
@@ -213,6 +205,10 @@ export function NodeLXDsPage() {
       setDomainLoading(false);
     }
   };
+
+  if (clusterPending) return <PageSkeleton kind="node" />;
+  if (clusterError) return <DataError retry={retryCluster} />;
+  if (!targetNode) return <Card className="workspace-panel">{t('console.nodeNotFound', { name: nodeId })}</Card>;
 
   return (
     <div className="console-page">
@@ -326,7 +322,7 @@ export function NodeLXDsPage() {
               />
             </Card>
 
-            <Card className="overflow-hidden">
+            {!Array.isArray(targetNode.instances) || targetNode.status === 'offline' ? <DataError retry={retryCluster} /> : <Card className="overflow-hidden">
               <div className="console-table-scroll">
                 <table className="console-table workspace-workloads">
                   <thead>
@@ -395,7 +391,7 @@ export function NodeLXDsPage() {
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </Card>}
           </div>
 
           {/* Tab: Host Terminal */}
@@ -421,7 +417,7 @@ export function NodeLXDsPage() {
                 <p className="text-xs text-muted-foreground">{t('bench.benchDesc')}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={loadHardware} disabled={loadingHardware || loadingBenchmark}>
+                <Button variant="outline" size="sm" onClick={() => hardwareQuery.refetch()} disabled={loadingHardware || loadingBenchmark}>
                   <RefreshCw className={`size-3.5 mr-1.5 ${loadingHardware ? 'animate-spin' : ''}`} />
                   {t('bench.refresh')}
                 </Button>
@@ -432,11 +428,8 @@ export function NodeLXDsPage() {
               </div>
             </Card>
 
-            {loadingHardware && !hardware ? (
-              <Card className="p-12 flex flex-col items-center justify-center gap-3 text-muted-foreground font-mono text-xs">
-                <Loader2 className="size-6 animate-spin text-primary" />
-                <span>{t('common.loading')}</span>
-              </Card>
+            {hardwareQuery.isPending ? (
+              <Card className="workspace-panel"><FormSkeleton fields={4} /></Card>
             ) : hardware ? (
               <>
                 {/* System overview */}
@@ -531,7 +524,7 @@ export function NodeLXDsPage() {
                   )}
                 </Card>
               </>
-            ) : null}
+            ) : <DataError retry={hardwareQuery.refetch} />}
 
             {/* Benchmark */}
             <Card className="p-5 space-y-4">
@@ -546,7 +539,7 @@ export function NodeLXDsPage() {
                 )}
               </div>
 
-              {benchmark ? (
+              {loadingBenchmark ? <SkeletonRows count={2} /> : benchmark ? (
                 <div className="space-y-5">
                   {/* Speed Index */}
                   <div className="p-5 rounded-2xl bg-gradient-to-br from-primary/15 via-background to-emerald-500/10 border border-primary/20">

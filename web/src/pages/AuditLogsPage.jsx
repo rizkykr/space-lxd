@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { apiQuery } from '../utils/queries';
+import { DataError, SkeletonRows } from '../components/ui/loading';
 import { useQuery } from '@tanstack/react-query';
 import { Card, Badge, Select, Table } from '../components/ui/primitives';
 import { useI18n } from '../i18n';
@@ -7,11 +9,8 @@ export function AuditLogsPage() {
   const { t } = useI18n();
   const [filterAction, setFilterAction] = useState('ALL');
 
-  const { data: logs = [] } = useQuery({
-    queryKey: ['audit-logs'],
-    queryFn: () => fetch('/api/logs').then(r => r.json()).then(d => (Array.isArray(d) ? d : [])),
-    staleTime: 10_000,
-  });
+  const logsQuery = useQuery(apiQuery(['audit-logs'], '/api/logs', { staleTime: 10_000 }));
+  const logs = Array.isArray(logsQuery.data) ? logsQuery.data : [];
 
   const uniqueActions = ['ALL', ...Array.from(new Set(logs.map(l => l.action)))];
 
@@ -29,6 +28,7 @@ export function AuditLogsPage() {
 
         <Select
           aria-label={t('logs.action')}
+          disabled={!logsQuery.data}
           value={filterAction}
           onChange={e => setFilterAction(e.target.value)}
           className="w-full sm:w-auto"
@@ -41,7 +41,7 @@ export function AuditLogsPage() {
         </Select>
       </div>
 
-      <Card className="refine-audit">
+      {logsQuery.isPending ? <Card><SkeletonRows audit /></Card> : !logsQuery.data && logsQuery.isError ? <DataError retry={logsQuery.refetch} /> : <Card className="refine-audit">
         <Table aria-label={t('logs.title')}>
           <thead><tr>
             {['timestamp', 'action', 'target', 'detail'].map(key => <th scope="col" key={key} className={key === 'detail' ? 'refine-audit-detail' : undefined}>{t(`logs.${key}`)}</th>)}
@@ -61,7 +61,7 @@ export function AuditLogsPage() {
             {visibleLogs.length === 0 && <tr><td colSpan={4}>{t('logs.empty')}</td></tr>}
           </tbody>
         </Table>
-      </Card>
+      </Card>}
     </div>
   );
 }

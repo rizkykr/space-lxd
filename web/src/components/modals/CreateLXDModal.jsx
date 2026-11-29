@@ -1,3 +1,5 @@
+import { apiQuery, settingsQuery, sshKeysQuery } from '../../utils/queries';
+import { DataError, FormSkeleton, LoadingRegion, Skeleton, SkeletonRows } from '../ui/loading';
 import React, { useState, useEffect, useRef, Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -19,20 +21,16 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
   const { t } = useI18n();
   const [step, setStep] = useState(1);
   const [distribution, setDistribution] = useState('ubuntu');
-  const { data: catalog, isPending: loadingCatalog, isError: catalogError } = useQuery({
-    queryKey: ['image-catalog'],
-    queryFn: async ({ signal }) => {
-      const response = await fetch('/api/images', { signal });
-      if (!response.ok) throw new Error('Unable to load the image catalog');
-      return response.json();
-    },
-    enabled: step === 2,
-    staleTime: 60_000,
-    retry: false,
-  });
-  const [sshKeys, setSshKeys] = useState([]);
-  const [storagePools, setStoragePools] = useState([]);
-  const [networks, setNetworks] = useState([]);
+  const images = useQuery(apiQuery(['image-catalog'], '/api/images', { enabled: step === 2, staleTime: 60_000 }));
+  const { data: catalog, isPending: loadingCatalog, isError: catalogError } = images;
+  const keys = useQuery({ ...sshKeysQuery, enabled: step === 4 });
+  const pools = useQuery(apiQuery(['storage-pools'], '/api/storage-pools', { enabled: step === 3, staleTime: 60_000 }));
+  const bridges = useQuery(apiQuery(['networks'], '/api/networks', { enabled: step === 3, staleTime: 60_000 }));
+  const defaults = useQuery({ ...settingsQuery, enabled: step <= 3 });
+  const sshKeys = Array.isArray(keys.data) ? keys.data : [];
+  const storagePools = Array.isArray(pools.data) ? pools.data : [];
+  const networks = Array.isArray(bridges.data) ? bridges.data : [];
+  const appliedDefaults = useRef(false);
   const [form, setForm] = useState({
     node_id: initialNodeId || nodes[0]?.id || 'local-master',
     name: '',
@@ -61,46 +59,27 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
   const [createdSuccessData, setCreatedSuccessData] = useState(null);
 
   useEffect(() => {
-    fetch('/api/ssh-keys')
-      .then(r => r.json())
-      .then(data => Array.isArray(data) && setSshKeys(data))
-      .catch(console.error);
+    if (!defaults.data || appliedDefaults.current || step > 3) return;
+    appliedDefaults.current = true;
+    const settings = defaults.data;
+    setForm(prev => ({
+      ...prev,
+      ram_gb: parseInt(settings.default_ram_gb) || prev.ram_gb,
+      cpu_cores: parseInt(settings.default_cpu_cores) || prev.cpu_cores,
+      disk_gb: parseInt(settings.default_disk_gb) || prev.disk_gb,
+    }));
+  }, [defaults.data, step]);
 
-    fetch('/api/storage-pools')
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) {
-          setStoragePools(data);
-          setForm(prev => ({ ...prev, storage_pool: prev.storage_pool || (data[0]?.name || '') }));
-        }
-      })
-      .catch(console.error);
-
-    fetch('/api/networks')
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data) && data.length) {
-          setNetworks(data);
-          const preferred = data.find(n => n.name === 'lxdbr0') || data[0]; // harmless preference, not a fabrication
-          setForm(prev => ({ ...prev, network: prev.network || preferred.name }));
-        }
-      })
-      .catch(console.error);
-
-    fetch('/api/settings')
-      .then(r => r.json())
-      .then(settings => {
-        if (settings) {
-          setForm(prev => ({
-            ...prev,
-            ram_gb: settings.default_ram_gb ? parseInt(settings.default_ram_gb) || prev.ram_gb : prev.ram_gb,
-            cpu_cores: settings.default_cpu_cores ? parseInt(settings.default_cpu_cores) || prev.cpu_cores : prev.cpu_cores,
-            disk_gb: settings.default_disk_gb ? parseInt(settings.default_disk_gb) || prev.disk_gb : prev.disk_gb,
-          }));
-        }
-      })
-      .catch(console.error);
-  }, []);
+  useEffect(() => {
+    const pool = pools.data?.[0]?.name;
+    const network = (bridges.data?.find?.(item => item.name === 'lxdbr0') ?? bridges.data?.[0])?.name;
+    if (!pool && !network) return;
+    setForm(prev => ({
+      ...prev,
+      storage_pool: prev.storage_pool || pool || '',
+      network: prev.network || network || '',
+    }));
+  }, [pools.data, bridges.data]);
 
   const targetNode = nodes.find(n => n.id === form.node_id) || nodes[0];
   const targetNodeName = targetNode?.name || form.node_id;
@@ -535,7 +514,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
 
                   <div className="space-y-3">
                     <SectionLabel icon={<Rocket className="size-4 text-primary" />}>{t('wizard.os')}</SectionLabel>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {loadingCatalog ? <FormSkeleton fields={2} /> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <Field>
                         <FieldLabel htmlFor="instance-distribution">{t('wizard.distribution')}</FieldLabel>
                         <Select id="instance-distribution" value={distribution} onChange={(event) => {
@@ -562,9 +541,9 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                           </Select>
                         </Field>
                       )}
-                    </div>
-                    {loadingCatalog && <p role="status" className="text-muted-foreground">{t('wizard.imageLoading')}</p>}
-                    {(catalogError || !!catalog?.unavailable_remotes?.length) && (
+                    </div>}
+                    {catalogError && !catalog && <DataError retry={images.refetch} />}
+                    {!!catalog?.unavailable_remotes?.length && (
                       <p role="status" className="text-foreground">{t('wizard.imageUnavailable')}</p>
                     )}
                     {distribution === 'custom' && (
@@ -582,7 +561,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
               )}
 
               {/* STEP 3: HARDWARE + STORAGE/NETWORK */}
-              {step === 3 && (
+              {step === 3 && (defaults.isPending ? <Card className="workspace-panel"><FormSkeleton fields={3} /></Card> : (
                 <div className="space-y-5 text-sm font-sans animate-fade-in">
                   {/* RAM */}
                   <div className="space-y-3 bg-card border border-border rounded-2xl p-4">
@@ -720,26 +699,28 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                         <HardDrive className="size-4 text-cyan-400" />
                         {t('wizard.storagePool')}
                       </label>
+                      {pools.isPending ? <LoadingRegion><Skeleton className="h-9 w-full" /></LoadingRegion> : !pools.data && pools.isError ? <DataError retry={pools.refetch} /> :
                       <Select value={form.storage_pool} onChange={(e) => setForm({ ...form, storage_pool: e.target.value })} className="h-9">
                         {storagePools.map(p => (
                           <option key={p.name} value={p.name}>{p.name} ({p.driver})</option>
                         ))}
-                      </Select>
+                      </Select>}
                     </div>
                     <div className="space-y-2 bg-card border border-border rounded-2xl p-4">
                       <label className="block text-foreground font-bold flex items-center gap-2">
                         <Network className="size-4 text-emerald-400" />
                         {t('wizard.networkBridge')}
                       </label>
+                      {bridges.isPending ? <LoadingRegion><Skeleton className="h-9 w-full" /></LoadingRegion> : !bridges.data && bridges.isError ? <DataError retry={bridges.refetch} /> :
                       <Select value={form.network} onChange={(e) => setForm({ ...form, network: e.target.value })} className="h-9">
                         {networks.map(n => (
                           <option key={n.name} value={n.name}>{n.name} ({n.type})</option>
                         ))}
-                      </Select>
+                      </Select>}
                     </div>
                   </div>
                 </div>
-              )}
+              ))}
 
               {/* STEP 4: SSH KEYS */}
               {step === 4 && (
@@ -762,7 +743,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
                       {form.ssh_key === '' && <Check className="size-4 text-primary shrink-0" />}
                     </div>
 
-                    {sshKeys.map(k => (
+                    {keys.isPending ? <SkeletonRows /> : !keys.data && keys.isError ? <DataError retry={keys.refetch} /> : sshKeys.map(k => (
                       <div
                         key={k.id}
                         role="button" tabIndex={0} aria-pressed={form.ssh_key === k.public_key} aria-label={`Use SSH key ${k.name}`}
@@ -940,7 +921,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose, addToast }) {
             </div>
 
             {step < 6 ? (
-              <Button key="continue" type="button" onClick={handleNext} disabled={isDeploying}>
+              <Button key="continue" type="button" onClick={handleNext} disabled={isDeploying || (step === 2 && loadingCatalog) || (step === 3 && (defaults.isPending || pools.isPending || bridges.isPending))}>
                 <span>{nextLabels[step]}</span>
                 <ArrowRight className="size-4 ml-1.5" />
               </Button>

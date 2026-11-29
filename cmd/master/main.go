@@ -567,6 +567,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetNodes(w http.ResponseWriter, r *http.Request) {
 	snapshot := s.getClusterSnapshot()
+	if snapshot == nil {
+		http.Error(w, "Cluster snapshot unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(snapshot)
 }
@@ -587,7 +591,7 @@ func (s *Server) getClusterSnapshot() []NodeSnapshot {
 func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 	nodes, err := s.db.GetAllNodes()
 	if err != nil {
-		return []NodeSnapshot{}
+		return nil
 	}
 
 	result := make([]NodeSnapshot, 0, len(nodes))
@@ -1407,7 +1411,11 @@ func (s *Server) startDashboardBroadcaster() {
 	defer ticker.Stop()
 	for range ticker.C {
 		if s.hasDashConnections() {
-			payload, err := json.Marshal(s.getClusterSnapshot())
+			snapshot := s.getClusterSnapshot()
+			if snapshot == nil {
+				continue
+			}
+			payload, err := json.Marshal(snapshot)
 			if err != nil {
 				continue
 			}
