@@ -5,12 +5,13 @@ import (
 	"time"
 )
 
-// RateLimiter is a tiny fixed-window limiter (no external dependency).
+// RateLimiter keeps a sliding window of recent requests per key.
 type RateLimiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
-	max  int
-	win  time.Duration
+	mu        sync.Mutex
+	hits      map[string][]time.Time
+	max       int
+	win       time.Duration
+	nextSweep time.Time
 }
 
 func NewRateLimiter(max int, window time.Duration) *RateLimiter {
@@ -23,6 +24,14 @@ func (l *RateLimiter) Allow(key string) bool {
 	defer l.mu.Unlock()
 	now := time.Now()
 	cutoff := now.Add(-l.win)
+	if !now.Before(l.nextSweep) {
+		for key, hits := range l.hits {
+			if len(hits) == 0 || !hits[len(hits)-1].After(cutoff) {
+				delete(l.hits, key)
+			}
+		}
+		l.nextSweep = now.Add(l.win)
+	}
 	times := l.hits[key]
 	kept := times[:0]
 	for _, t := range times {

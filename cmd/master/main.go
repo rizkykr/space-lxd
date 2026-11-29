@@ -200,23 +200,7 @@ func main() {
 
 	// Static Web Dashboard SPA
 	repoDir := srv.getRepoPath()
-	webDir := filepath.Join(repoDir, "web", "dist")
-	if _, err := os.Stat(webDir); os.IsNotExist(err) {
-		webDir = filepath.Join(repoDir, "web")
-	}
-	fileServer := http.FileServer(http.Dir(webDir))
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/ws/") {
-			return
-		}
-		path := filepath.Join(webDir, r.URL.Path)
-		if _, err := os.Stat(path); os.IsNotExist(err) || r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			w.Header().Set("Cache-Control", "no-cache")
-			http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
-			return
-		}
-		fileServer.ServeHTTP(w, r)
-	})
+	mux.Handle("/", dashboardFiles(filepath.Join(repoDir, "web", "dist")))
 
 	log.Printf("🌐 Master Dashboard ready at: %s", cfg.MasterPublic)
 
@@ -336,9 +320,9 @@ func (s *Server) gzipMiddleware(next http.Handler) http.Handler {
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
+		w.Header().Add("Vary", "Origin")
 		if origin != "" && s.originAllowed(origin, r) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
@@ -370,7 +354,7 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types 'none'; report-uri /api/csp-report; report-to csp")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types 'none'; report-uri /api/csp-report; report-to csp")
 		h.Set("Reporting-Endpoints", `csp="/api/csp-report"`)
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")

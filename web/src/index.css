@@ -56,12 +56,12 @@
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: system-ui, sans-serif;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: ui-monospace, monospace;
   }
 }
 

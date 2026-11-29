@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -222,5 +223,40 @@ func TestTelemetryBaselineSurvivesDuplicateSnapshots(t *testing.T) {
 	}
 	if restarted[0].Instances[0].PreviousTelemetry != nil {
 		t.Fatal("restart reused counters from the previous process")
+	}
+}
+
+func TestDashboardFilesCacheOnlyFingerprintedAssets(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"index.html":              "<!doctype html><title>Space LXD</title>",
+		"theme-init.js":           "void 0",
+		"assets/main-AbC_1234.js": "void 0",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := dashboardFiles(dir)
+	for _, tc := range []struct {
+		path, accept, cache string
+		code                int
+	}{
+		{"/lxds/master/demo.example", "text/html", "no-cache", http.StatusOK},
+		{"/theme-init.js", "", "no-cache", http.StatusOK},
+		{"/assets/main-AbC_1234.js", "", "public, max-age=31536000, immutable", http.StatusOK},
+		{"/assets/missing.js", "text/html", "", http.StatusNotFound},
+		{"/src/main.jsx", "", "", http.StatusNotFound},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("Accept", tc.accept)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tc.code || rec.Header().Get("Cache-Control") != tc.cache {
+			t.Errorf("%s: got %d with Cache-Control %q", tc.path, rec.Code, rec.Header().Get("Cache-Control"))
+		}
 	}
 }
