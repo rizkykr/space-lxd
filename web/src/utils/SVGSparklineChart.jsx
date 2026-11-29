@@ -3,7 +3,7 @@ import React, { useId } from 'react';
 
 export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, height = 130, label }) {
   const gradId = useId();
-  if (!points || points.length < 2) {
+  if (!points || points.length === 0) {
     return <Skeleton className="h-32 w-full" />;
   }
 
@@ -17,7 +17,7 @@ export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, h
   const usableHeight = height - paddingTop - paddingBottom;
 
   const pathCoords = points.map((p, i) => {
-    const x = paddingLeft + (i / (points.length - 1)) * usableWidth;
+    const x = points.length === 1 ? width / 2 : paddingLeft + i * usableWidth / (points.length - 1);
     const normVal = Math.min(Math.max(p, 0), max);
     const y = height - paddingBottom - (normVal / max) * usableHeight;
     return { x: x.toFixed(1), y: y.toFixed(1), val: p };
@@ -43,11 +43,10 @@ export function SVGSparklineChart({ points = [], color = '#38bdf8', max = 100, h
         <line x1={paddingLeft} y1={paddingTop + usableHeight * 0.5} x2={width - paddingRight} y2={paddingTop + usableHeight * 0.5} stroke="hsl(var(--border))" strokeWidth="1" strokeDasharray="3 3" opacity="0.5" />
         <line x1={paddingLeft} y1={height - paddingBottom} x2={width - paddingRight} y2={height - paddingBottom} stroke="hsl(var(--border))" strokeWidth="1" opacity="0.8" />
 
-        {/* Gradient Area */}
-        <path d={areaD} fill={`url(#${gradId})`} />
-
-        {/* Main Trend Line */}
-        <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        {points.length > 1 && <>
+          <path d={areaD} fill={`url(#${gradId})`} />
+          <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>}
 
         {/* Last Data Marker Dot */}
         {lastPoint && (

@@ -19,30 +19,31 @@ import (
 )
 
 type LXD struct {
-	Telemetry      *InstanceTelemetry `json:"telemetry,omitempty"`
-	Name           string             `json:"name"`
-	Type           string             `json:"type"`   // "container" or "virtual-machine"
-	Status         string             `json:"status"` // "Running", "Stopped", "Frozen"
-	IPv4           string             `json:"ipv4"`
-	RAMUsedMB      int64              `json:"ram_used_mb"`
-	RAMLimitMB     int64              `json:"ram_limit_mb"`
-	CPUCores       int                `json:"cpu_cores"`
-	CPUUsagePct    float64            `json:"cpu_usage_pct"`
-	DiskGB         int                `json:"disk_gb"`
-	Autostart      bool               `json:"autostart"`
-	OSImage        string             `json:"os_image"`
-	OSName         string             `json:"os_name"`
-	OSRelease      string             `json:"os_release"`
-	OSArchitecture string             `json:"os_architecture"`
-	Timezone       string             `json:"timezone"`
-	CreatedAt      string             `json:"created_at"`
-	TemplatePreset string             `json:"template_preset"`
-	StoragePool    string             `json:"storage_pool"`
-	Network        string             `json:"network"`
-	Privileged     bool               `json:"privileged"`
-	Nesting        bool               `json:"nesting"`
-	MemorySwap     bool               `json:"memory_swap"`
-	Config         map[string]string  `json:"config,omitempty"`
+	Telemetry         *InstanceTelemetry `json:"telemetry,omitempty"`
+	PreviousTelemetry *InstanceTelemetry `json:"previous_telemetry,omitempty"`
+	Name              string             `json:"name"`
+	Type              string             `json:"type"`   // "container" or "virtual-machine"
+	Status            string             `json:"status"` // "Running", "Stopped", "Frozen"
+	IPv4              string             `json:"ipv4"`
+	RAMUsedMB         int64              `json:"ram_used_mb"`
+	RAMLimitMB        int64              `json:"ram_limit_mb"`
+	CPUCores          int                `json:"cpu_cores"`
+	CPUUsagePct       float64            `json:"cpu_usage_pct"`
+	DiskGB            int                `json:"disk_gb"`
+	Autostart         bool               `json:"autostart"`
+	OSImage           string             `json:"os_image"`
+	OSName            string             `json:"os_name"`
+	OSRelease         string             `json:"os_release"`
+	OSArchitecture    string             `json:"os_architecture"`
+	Timezone          string             `json:"timezone"`
+	CreatedAt         string             `json:"created_at"`
+	TemplatePreset    string             `json:"template_preset"`
+	StoragePool       string             `json:"storage_pool"`
+	Network           string             `json:"network"`
+	Privileged        bool               `json:"privileged"`
+	Nesting           bool               `json:"nesting"`
+	MemorySwap        bool               `json:"memory_swap"`
+	Config            map[string]string  `json:"config,omitempty"`
 }
 
 // InstanceTelemetry carries cumulative counters sampled by the local LXD client.

@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,9 +48,12 @@ type Server struct {
 	upgrader  websocket.Upgrader
 	dashConns sync.Map // *websocket.Conn -> bool
 
-	clusterMu   sync.Mutex
-	clusterSnap []NodeSnapshot
-	clusterAt   time.Time
+	clusterMu     sync.Mutex
+	clusterClient *lxd.Client
+	clusterSnap   []NodeSnapshot
+	clusterAt     time.Time
+	hostStats     lxd.HostStats
+	hostStatsAt   time.Time
 
 	versionMu   sync.Mutex
 	versionInfo *updater.VersionInfo
@@ -59,10 +63,11 @@ type Server struct {
 	imageCatalog   imageCatalogResponse
 	imageCatalogAt time.Time
 
-	authLimiter *auth.RateLimiter
+	authLimiter   *auth.RateLimiter
+	reportLimiter *auth.RateLimiter
 }
 
-const clusterSnapshotTTL = 5 * time.Second
+const clusterSnapshotTTL = 2 * time.Second
 
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "init-admin" {
@@ -73,6 +78,7 @@ func main() {
 	}
 
 	cfg := config.LoadMasterConfig()
+	tlsConfigured := cfg.TLSCertFile != "" || cfg.TLSKeyFile != ""
 
 	// Dynamic Port Fallback (Try 9090 -> 9091 -> 9092 ...)
 	startPort, _ := strconv.Atoi(cfg.Port)
@@ -101,7 +107,11 @@ func main() {
 
 	cfg.Port = fmt.Sprintf("%d", finalPort)
 	if os.Getenv("MASTER_PUBLIC_URL") == "" {
-		cfg.MasterPublic = fmt.Sprintf("http://localhost:%d", finalPort)
+		scheme := "http"
+		if tlsConfigured {
+			scheme = "https"
+		}
+		cfg.MasterPublic = fmt.Sprintf("%s://localhost:%d", scheme, finalPort)
 	}
 
 	log.Printf("🚀 Starting Space LXD Master | Listening on port %s", cfg.Port)
@@ -121,9 +131,12 @@ func main() {
 	}
 	srv.upgrader = websocket.Upgrader{CheckOrigin: srv.checkWSOrigin}
 	srv.authLimiter = auth.NewRateLimiter(10, time.Minute)
+	srv.reportLimiter = auth.NewRateLimiter(120, time.Minute)
 
 	// Register Local Master Node in DB
-	masterHost := lxd.NewClient(cfg.LXDSocket).GetHostStats()
+	srv.clusterClient = lxd.NewClient(cfg.LXDSocket)
+	masterHost := srv.clusterClient.GetHostStats()
+	srv.hostStats, srv.hostStatsAt = masterHost, time.Now()
 	_ = database.UpsertNode(db.Node{
 		ID:              "local-master",
 		Name:            masterHost.Hostname,
@@ -157,6 +170,8 @@ func main() {
 	mux.HandleFunc("/api/auth/status", srv.handleAuthStatus)
 	mux.HandleFunc("/api/auth/setup", srv.handleAuthSetup)
 	mux.HandleFunc("/api/auth/login", srv.handleLogin)
+	mux.HandleFunc("/api/auth/logout", srv.handleLogout)
+	mux.HandleFunc("/api/csp-report", srv.handleCSPReport)
 	mux.HandleFunc("/api/auth/change-password", srv.handleChangePassword)
 	mux.HandleFunc("/api/nodes", srv.handleGetNodes)
 	mux.HandleFunc("/api/nodes/join-token", srv.handleCreateJoinToken)
@@ -213,9 +228,14 @@ func main() {
 
 	app.All("/*", adaptor.HTTPHandler(handler))
 
-	if srv.cfg.TLSCertFile != "" && srv.cfg.TLSKeyFile != "" {
+	if tlsConfigured {
+		cert, err := tls.LoadX509KeyPair(srv.cfg.TLSCertFile, srv.cfg.TLSKeyFile)
+		if err != nil {
+			log.Fatalf("Failed to load dashboard TLS certificate: %v", err)
+		}
 		log.Printf("🔒 TLS enabled")
-		if err := app.Listener(listener, fiber.ListenConfig{CertFile: srv.cfg.TLSCertFile, CertKeyFile: srv.cfg.TLSKeyFile}); err != nil {
+		tlsListener := tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+		if err := app.Listener(tlsListener); err != nil {
 			log.Fatalf("❌ HTTP Server stopped: %v", err)
 		}
 		return
@@ -350,7 +370,12 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types 'none'; report-uri /api/csp-report; report-to csp")
+		h.Set("Reporting-Endpoints", `csp="/api/csp-report"`)
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		}
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			h.Set("Cache-Control", "no-store")
@@ -379,15 +404,16 @@ func (s *Server) tokenRevoked(c *auth.Claims) bool {
 		return true
 	}
 	v, err := s.db.GetTokenVersion(c.UserID)
-	if err != nil {
-		return false // user lookup failed; don't hard-fail here
-	}
-	return v != c.TokenVersion
+	return err != nil || v != c.TokenVersion
 }
 
 // ── HTTP API Handlers ───────────────────────────────────────────────
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	var user any
+	if claims := auth.BrowserSession(r, s.cfg.JWTSecret, s.tokenRevoked); claims != nil {
+		user = map[string]any{"id": claims.UserID, "username": claims.Username, "role": claims.Role}
+	}
 	hasAdmin := s.db.HasUsers()
 	masterPub := s.db.GetSetting("master_public_url", s.cfg.MasterPublic)
 	lang := s.db.GetSetting("language", "en")
@@ -395,6 +421,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"setup_completed": hasAdmin,
+		"user":            user,
 		"master_public":   masterPub,
 		"language":        lang,
 		"theme":           theme,
@@ -404,6 +431,10 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Origin") != "" && !auth.SameOrigin(r) {
+		http.Error(w, "Forbidden origin", http.StatusForbidden)
 		return
 	}
 	// Only allow first-time setup. Never overwrite an existing admin.
@@ -532,6 +563,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if r.Header.Get("Origin") != "" && !auth.SameOrigin(r) {
+		http.Error(w, "Forbidden origin", http.StatusForbidden)
+		return
+	}
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -541,8 +576,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := r.RemoteAddr + "|" + req.Username
-	if s.authLimiter != nil && !s.authLimiter.Allow(key) {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	if s.authLimiter != nil && !s.authLimiter.Allow(ip) {
 		http.Error(w, "too many attempts, slow down", http.StatusTooManyRequests)
 		return
 	}
@@ -559,11 +597,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setSessionCookie(w, r, token, int(auth.TokenTTL/time.Second))
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
-		"token": token,
-		"user":  user,
-	})
+	_ = json.NewEncoder(w).Encode(map[string]any{"user": user})
 }
 
 func (s *Server) handleGetNodes(w http.ResponseWriter, r *http.Request) {
@@ -584,9 +620,43 @@ func (s *Server) getClusterSnapshot() []NodeSnapshot {
 	if s.clusterSnap != nil && time.Since(s.clusterAt) < clusterSnapshotTTL {
 		return s.clusterSnap
 	}
-	s.clusterSnap = s.buildClusterSnapshot()
-	s.clusterAt = time.Now()
-	return s.clusterSnap
+	started := time.Now()
+	next := s.buildClusterSnapshot()
+	if next != nil {
+		attachTelemetryBaseline(s.clusterSnap, next)
+		s.clusterSnap, s.clusterAt = next, started
+	}
+	return next
+}
+
+// Keep the previous distinct sample so new dashboard viewers can calculate rates on arrival.
+type instanceLocation struct{ nodeID, name string }
+
+func attachTelemetryBaseline(previous, current []NodeSnapshot) {
+	prior := make(map[instanceLocation]lxd.LXD)
+	for _, node := range previous {
+		for _, instance := range node.Instances {
+			if instance.Telemetry != nil && strings.EqualFold(instance.Status, "running") {
+				prior[instanceLocation{node.ID, instance.Name}] = instance
+			}
+		}
+	}
+	for _, node := range current {
+		for i := range node.Instances {
+			instance := &node.Instances[i]
+			last := prior[instanceLocation{node.ID, instance.Name}]
+			if instance.Telemetry == nil || last.Telemetry == nil || !strings.EqualFold(instance.Status, "running") ||
+				instance.Telemetry.PID != last.Telemetry.PID {
+				continue
+			}
+			switch {
+			case instance.Telemetry.SampledAtMS > last.Telemetry.SampledAtMS:
+				instance.PreviousTelemetry = last.Telemetry
+			case instance.Telemetry.SampledAtMS == last.Telemetry.SampledAtMS:
+				instance.PreviousTelemetry = last.PreviousTelemetry
+			}
+		}
+	}
 }
 
 func (s *Server) buildClusterSnapshot() []NodeSnapshot {
@@ -622,8 +692,12 @@ func (s *Server) buildClusterSnapshot() []NodeSnapshot {
 			insts = instances
 		} else if n.IsMaster {
 			n.Status = "online"
-			client := lxd.NewClient(s.cfg.LXDSocket)
-			stats := client.GetHostStats()
+			client := s.clusterClient
+			if time.Since(s.hostStatsAt) >= 5*time.Second {
+				s.hostStats = client.GetHostStats()
+				s.hostStatsAt = time.Now()
+			}
+			stats := s.hostStats
 			n.CPUUsagePct = stats.CPUUsagePct
 			n.RAMUsedMB = stats.RAMUsedMB
 			n.RAMTotalMB = stats.RAMTotalMB
@@ -1404,6 +1478,7 @@ func (s *Server) handleWSDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer closeOnSessionExpiry(r, conn)()
 	_ = conn.SetWriteDeadline(time.Time{}) // hijacked; not bound by http.Server.WriteTimeout
 	conn.SetReadLimit(ws.WSReadLimit)
 	s.dashConns.Store(conn, true)
@@ -1455,6 +1530,7 @@ func (s *Server) handleWSTerminal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer closeOnSessionExpiry(r, conn)()
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
 	conn.SetReadLimit(ws.WSReadLimit)
@@ -1593,6 +1669,7 @@ func (s *Server) handleWSNodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer closeOnSessionExpiry(r, conn)()
 	_ = conn.SetWriteDeadline(time.Time{})
 	defer conn.Close()
 	conn.SetReadLimit(ws.WSReadLimit)

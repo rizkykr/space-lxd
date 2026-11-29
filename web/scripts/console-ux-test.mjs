@@ -16,7 +16,7 @@ const sample = [{
   instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8', ram_used_mb: 128, ram_limit_mb: 1024, telemetry: { sampled_at_ms: 1000, pid: 42, cpu_usage_ns: 0, rx_bytes: 0, tx_bytes: 0 } }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
 }, { id: 'worker-1', name: 'Boreal', status: 'online', ip: '10.0.0.13', instances: [] }];
 
-async function makePage(viewport, { auth = true, setup = false, theme = 'light' } = {}) {
+async function makePage(viewport, { auth = true, setup = false, theme = 'light', firstSnapshot = sample } = {}) {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
@@ -28,15 +28,17 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
       localStorage.setItem('lxd_user', JSON.stringify({ username: 'admin' }));
     }
   }, { auth, theme });
-  await page.routeWebSocket('**/ws/**', () => {});
+  if (auth) await page.context().addCookies([{ name: 'space_lxd_session', value: 'fixture', url: base, httpOnly: true, sameSite: 'Strict' }]);
+  await page.routeWebSocket('**/ws/**', socket => assert.equal(new URL(socket.url()).searchParams.has('token'), false));
   await page.routeWebSocket('**/ws/dashboard**', socket => {
+    assert.equal(new URL(socket.url()).searchParams.has('token'), false);
     dashboardSockets.set(page, socket);
-    socket.send(JSON.stringify(sample));
+    socket.send(JSON.stringify(firstSnapshot));
   });
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
-    if (url.pathname === '/api/auth/status') return route.fulfill({ json: { setup_completed: !setup } });
+    if (url.pathname === '/api/auth/status') return route.fulfill({ json: { setup_completed: !setup, user: auth ? { username: 'admin' } : null } });
     if (url.pathname === '/api/system/version') return route.fulfill({ json: {} });
     if (url.pathname === '/api/images') return route.fulfill({ json: {
       images: [{ alias: 'ubuntu:24.04', type: 'container' }, { alias: 'images:debian/13', type: 'container' }],
@@ -53,7 +55,11 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light' 
     if (url.pathname === '/api/settings') return route.fulfill({ json: {} });
     if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
-    return route.fulfill({ path: (url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js') ? join(entry, url.pathname) : join(entry, 'index.html') });
+    const asset = url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js';
+    return route.fulfill({
+      path: asset ? join(entry, url.pathname) : join(entry, 'index.html'),
+      headers: asset ? {} : { 'Content-Security-Policy': "require-trusted-types-for 'script'; trusted-types 'none'" },
+    });
   });
   return page;
 }
@@ -78,7 +84,11 @@ try {
     await desktop.locator('main h1').waitFor();
     assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
   }
-  const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark' });
+  const warmSnapshot = structuredClone(sample);
+const warmInstance = warmSnapshot[0].instances[0];
+warmInstance.previous_telemetry = warmInstance.telemetry;
+warmInstance.telemetry = { sampled_at_ms: 3000, pid: 42, cpu_usage_ns: 1e9, rx_bytes: 4e6, tx_bytes: 1.5e6 };
+const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firstSnapshot: warmSnapshot });
   await mobile.goto(base);
   await mobile.getByRole('heading', { name: 'Cluster overview' }).waitFor();
   await mobile.getByRole('link', { name: 'web-prod' }).waitFor();
@@ -122,6 +132,11 @@ try {
     await mobile.locator('main h1').waitFor();
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
   }
+  await mobile.goto(base + '/lxds/local-master/web-prod');
+  for (const name of ['Instance CPU', 'Instance memory', 'Network received (RX)', 'Network sent (TX)']) {
+    await mobile.getByRole('img', { name, exact: true }).locator('circle').waitFor();
+  }
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const account = mobile.getByRole('button', { name: 'Account menu' });
   await account.focus();
   await mobile.keyboard.press('ArrowDown');
@@ -161,12 +176,11 @@ try {
   await desktop.getByText('256 MB', { exact: true }).waitFor();
   assert.ok(await telemetry.locator('path[fill="none"]').getAttribute('d'));
   for (const value of ['50%', '2 MB/s', '750 KB/s']) await desktop.getByText(value, { exact: true }).waitFor();
-  updated[0].instances[0].telemetry = { sampled_at_ms: 5000, pid: 42, cpu_usage_ns: 2e9, rx_bytes: 8e6, tx_bytes: 3e6 };
-  dashboardSockets.get(desktop).send(JSON.stringify(updated));
   for (const name of ['Instance CPU', 'Network received (RX)', 'Network sent (TX)']) {
-    await desktop.getByRole('img', { name, exact: true }).waitFor();
+    await desktop.getByRole('img', { name, exact: true }).locator('circle').waitFor();
   }
   assert.equal(formatByteRate(1.5e9, 'en'), '1.5 GB/s');
+  assert.equal(instanceRates({ sampled_at_ms: 1000 }, { sampled_at_ms: 12000 }), null);
   assert.equal(instanceRates({ sampled_at_ms: 1000, pid: 42 }, { sampled_at_ms: 2000, pid: 43 }), null);
   updated[0].instances[0].status = 'Stopped';
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
@@ -183,10 +197,12 @@ try {
   });
   const externalStatus = await desktop.evaluate(async () => (await fetch('https://external.test/api/probe')).status);
   assert.equal(externalStatus, 401);
-  assert.equal(await desktop.evaluate(() => localStorage.getItem('lxd_token')), 'fixture');
+  assert.equal(await desktop.evaluate(() => localStorage.getItem('lxd_token')), null);
+  assert.equal(await desktop.evaluate(() => document.cookie.includes('space_lxd_session')), false);
 
-  await desktop.route('**/api/header-probe', route => {
-    assert.equal(route.request().headers().authorization, 'Bearer fixture');
+  await desktop.route('**/api/header-probe', async route => {
+    assert.equal(route.request().headers().authorization, undefined);
+    assert.match((await route.request().allHeaders()).cookie ?? '', /space_lxd_session=fixture/);
     assert.equal(route.request().headers()['x-probe'], 'preserved');
     return route.fulfill({status: 204});
   });

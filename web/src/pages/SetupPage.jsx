@@ -147,9 +147,9 @@ export function SetupPage({ onSetupComplete }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: payload.username, password: payload.password })
         });
-        const data = loginRes.ok ? await loginRes.json() : { token: '', user: null };
+        const data = loginRes.ok ? await loginRes.json() : { user: null };
         setTimeout(() => {
-          onSetupComplete(data.token, data.user);
+          onSetupComplete(data.user);
           navigate({ to: '/', replace: true });
         }, 1000);
       } else {

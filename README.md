@@ -62,6 +62,13 @@ If DNS works and APT still shows no candidate for `speedtest-cli`, check that th
 
 > 💡 **No public IP? No problem.** Install [Tailscale](https://tailscale.com) on each host (`curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`) and access the dashboard at `https://master.ts.net:9090` (or add a MagicDNS cert via `sudo tailscale cert`). The join script auto-detects Tailscale and wires everything together.
 
+### Dashboard security and telemetry
+
+- The browser uses a host-only `HttpOnly`, `SameSite=Strict` cookie for REST and dashboard or terminal WebSockets. Existing browser users sign in again after the upgrade. `POST /api/auth/login` sets the cookie and returns the user. Integrations using the login response to obtain a Bearer token need to migrate. Worker enrollment retains its separate credentials.
+- Enable HTTPS for access outside a trusted network. A TLS-terminating reverse proxy must preserve the public `Host` and forward WebSocket upgrades. The browser sends the HTTPS origin when signing in, so the master can mark the cookie `Secure` behind that proxy.
+- The dashboard enforces Trusted Types in supporting browsers and sends CSP violations to `/api/csp-report`. The master limits report volume and logs the policy directive without logging URLs, snippets or other report fields. See `journalctl -u lxd-manager-master` for these messages. Reporting API delivery requires a trustworthy browser context such as HTTPS or localhost.
+- Instance CPU and network rates use two LXD counter samples shared through the cluster snapshot. A warm snapshot can show all four charts immediately. A newly started instance waits for a second valid sample. Instance charts share the dashboard WebSocket.
+
 ---
 
 ### Dashboard updates on managed hosts

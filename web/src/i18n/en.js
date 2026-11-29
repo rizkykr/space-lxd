@@ -82,6 +82,7 @@ export const en = {
   'header.updateAvailable': 'Update Available ({v})',
   'header.refresh': 'Refresh Cluster State',
   'header.logout': 'Logout Account',
+  'header.logoutFailed': 'Could not sign out. Try again.',
   'header.autoUpdate': 'Space LXD System Auto-Update',
   'header.installedCommit': 'Installed commit: {v}',
   'header.latestCommit': "GitHub 'rizkykr/space-lxd' latest commit: {v}",

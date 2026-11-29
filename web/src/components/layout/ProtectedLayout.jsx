@@ -86,7 +86,10 @@ export function ProtectedLayout() {
       socket.onclose = () => {
         setConnected(false);
         setUseSnapshotFallback(true);
-        if (!closed) retryTimer = setTimeout(connect, 5000);
+        if (!closed) {
+          void queryClient.invalidateQueries({ queryKey: ['auth-status'] });
+          retryTimer = setTimeout(connect, 5000);
+        }
       };
       socket.onerror = () => socket && socket.close();
     };
@@ -136,7 +139,7 @@ export function ProtectedLayout() {
         <TopHeader
           user={user}
           navigationOpen={mobileNavOpen}
-          onLogout={onLogout}
+          onLogout={() => onLogout().catch(() => addToast('error', t('header.logoutFailed')))}
           onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         />
 

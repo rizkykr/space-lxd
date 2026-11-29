@@ -39,21 +39,18 @@ export function ThemeProvider({ children }) {
     return () => window.removeEventListener('storage', syncTheme);
   }, []);
 
-  const setTheme = (newTheme) => {
+  const setTheme = (newTheme, persist = false) => {
     setThemeState(newTheme);
-    let token;
     try {
       localStorage.setItem('lxd_theme', newTheme);
-      token = localStorage.getItem('lxd_token');
     } catch {
       return;
     }
-    if (token) {
+    if (persist) {
       fetch('/api/settings', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({ theme: newTheme })
       }).catch(() => {});

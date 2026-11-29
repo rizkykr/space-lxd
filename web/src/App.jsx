@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
+import React, { useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createRootRoute, createRoute, createRouter, RouterProvider, Outlet, Navigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery } from './utils/queries';
@@ -6,9 +6,9 @@ import { DataError, PageSkeleton } from './components/ui/loading';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
 import { AuthLayout } from './components/layout/AuthLayout';
-import { ProtectedLayout } from './components/layout/ProtectedLayout';
 import { AuthContext, useAuth } from './utils/authContext';
 
+const ProtectedLayout = lazy(() => import('./components/layout/ProtectedLayout'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
@@ -26,10 +26,10 @@ const page = (Component, kind) => () => (
 );
 
 function AppLayout() {
-  const { setupRequired, token } = useAuth();
+  const { setupRequired, user } = useAuth();
   if (setupRequired) return <Navigate to="/setup" replace />;
-  if (!token) return <Navigate to="/login" replace />;
-  return <ProtectedLayout />;
+  if (!user) return <Navigate to="/login" replace />;
+  return <Suspense fallback={<PageSkeleton kind="overview" />}><ProtectedLayout /></Suspense>;
 }
 
 function SetupRoute() {
@@ -39,8 +39,8 @@ function SetupRoute() {
 }
 
 function LoginRoute() {
-  const { token, onLoginSuccess } = useAuth();
-  if (token) return <Navigate to="/" replace />;
+  const { user, onLoginSuccess } = useAuth();
+  if (user) return <Navigate to="/" replace />;
   return <Suspense fallback={<AuthLayout><PageSkeleton kind="auth" /></AuthLayout>}><LoginPage onLoginSuccess={onLoginSuccess} /></Suspense>;
 }
 
@@ -80,33 +80,28 @@ export default function App() {
   const queryClient = useQueryClient();
   const authStatus = useQuery(apiQuery(['auth-status'], '/api/auth/status', { staleTime: Infinity }));
   const setupRequired = authStatus.data?.setup_completed === false;
-  const [token, setToken] = useState(localStorage.getItem('lxd_token') || '');
-  const [user, setUser] = useState(() => { try { return JSON.parse(localStorage.getItem('lxd_user') || 'null'); } catch { return null; } });
+  const user = authStatus.data?.user ?? null;
   useEffect(() => {
     const { language, theme } = authStatus.data ?? {};
     if (language && !localStorage.getItem('lxd_lang')) setLanguage(language);
     if (theme && !localStorage.getItem('lxd_theme')) setTheme(theme);
   }, [authStatus.data, setLanguage, setTheme]);
 
-  const handleLoginSuccess = useCallback((t, u) => {
-    queryClient.setQueryData(['auth-status'], previous => ({ ...previous, setup_completed: true }));
-    setToken(t);
-    setUser(u);
-    localStorage.setItem('lxd_token', t);
-    localStorage.setItem('lxd_user', JSON.stringify(u));
+  const handleLoginSuccess = useCallback((user) => {
+    queryClient.setQueryData(['auth-status'], previous => ({ ...previous, setup_completed: true, user }));
   }, [queryClient]);
 
-  const handleLogout = useCallback(() => {
-    setToken('');
-    setUser(null);
-    localStorage.removeItem('lxd_token');
-    localStorage.removeItem('lxd_user');
+  const handleLogout = useCallback(async () => {
+    const response = await fetch('/api/auth/logout', { method: 'POST' });
+    if (!response.ok) throw new Error('Logout failed');
+    await queryClient.cancelQueries();
+    queryClient.setQueryData(['auth-status'], previous => ({ ...previous, user: null }));
     queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'auth-status' });
   }, [queryClient]);
 
   const auth = useMemo(
-    () => ({ setupRequired, token, user, onLoginSuccess: handleLoginSuccess, onLogout: handleLogout }),
-    [setupRequired, token, user, handleLoginSuccess, handleLogout],
+    () => ({ setupRequired, user, onLoginSuccess: handleLoginSuccess, onLogout: handleLogout }),
+    [setupRequired, user, handleLoginSuccess, handleLogout],
   );
 
   if (authStatus.isPending || (!authStatus.data && authStatus.isError)) return (

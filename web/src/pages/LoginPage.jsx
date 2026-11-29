@@ -17,7 +17,7 @@ export function LoginPage({ onLoginSuccess }) {
       setLoading(true);
       try {
         const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-        if (res.ok) { const data = await res.json(); onLoginSuccess(data.token, data.user); }
+        if (res.ok) { const data = await res.json(); onLoginSuccess(data.user); }
         else { const errText = await res.text(); setError(errText || t('auth.login.incorrect')); }
       } catch (e) { setError(t('auth.login.errConn', { msg: e.message })); }
       finally { setLoading(false); }

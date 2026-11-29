@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"lxd-manager-dashboard/pkg/auth"
 	"lxd-manager-dashboard/pkg/config"
 	"lxd-manager-dashboard/pkg/db"
+	"lxd-manager-dashboard/pkg/lxd"
 )
 
 func TestInitAdminPreservesExistingCredentials(t *testing.T) {
@@ -101,7 +103,7 @@ func TestSecurityHeadersProtectPrivateAPIWithoutDisablingStaticCache(t *testing.
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		csp := rec.Header().Get("Content-Security-Policy")
-		for _, directive := range []string{"object-src 'none'", "base-uri 'none'", "form-action 'self'"} {
+		for _, directive := range []string{"object-src 'none'", "base-uri 'none'", "form-action 'self'", "require-trusted-types-for 'script'", "trusted-types 'none'", "report-to csp"} {
 			if !strings.Contains(csp, directive) {
 				t.Errorf("%s missing %s", path, directive)
 			}
@@ -109,5 +111,116 @@ func TestSecurityHeadersProtectPrivateAPIWithoutDisablingStaticCache(t *testing.
 		if got, want := rec.Header().Get("Cache-Control") == "no-store", strings.HasPrefix(path, "/api/"); got != want {
 			t.Errorf("%s no-store = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func TestBrowserSessionLifecycle(t *testing.T) {
+	database, err := db.InitDB(filepath.Join(t.TempDir(), "master.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if _, err := database.CreateAdminUser("admin", "test-password"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: database, cfg: config.MasterConfig{JWTSecret: strings.Repeat("k", 32)}}
+	const origin = "https://dashboard.example"
+	request := func(method, path, requestOrigin string, cookie *http.Cookie, body string) *http.Request {
+		r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
+		r.Header.Set("Origin", requestOrigin)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		return r
+	}
+	login := httptest.NewRecorder()
+	s.handleLogin(login, request(http.MethodPost, "/api/auth/login", origin, nil, `{"username":"admin","password":"test-password"}`))
+	cookies := login.Result().Cookies()
+	if login.Code != http.StatusOK || len(cookies) != 1 || strings.Contains(login.Body.String(), "\"token\"") {
+		t.Fatalf("unexpected login response: status %d, cookies %d", login.Code, len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != auth.SessionCookie || !cookie.HttpOnly || !cookie.Secure || cookie.MaxAge <= 0 ||
+		cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" || cookie.Path != "/" {
+		t.Fatal("session cookie attributes are incorrect")
+	}
+
+	protected := auth.JWTMiddleware(s.cfg.JWTSecret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, ok := auth.ClaimsFrom(r)
+		if !ok || claims.Username != "admin" {
+			t.Error("missing session identity")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), s.tokenRevoked)
+	for _, tt := range []struct {
+		method, path, origin string
+		cookie               *http.Cookie
+		want                 int
+	}{
+		{http.MethodGet, "/api/nodes", "", cookie, http.StatusNoContent},
+		{http.MethodPost, "/api/settings", origin, cookie, http.StatusNoContent},
+		{http.MethodPost, "/api/settings", "https://other.example", cookie, http.StatusUnauthorized},
+		{http.MethodPost, "/api/settings", "", cookie, http.StatusForbidden},
+		{http.MethodGet, "/ws/dashboard", origin, cookie, http.StatusNoContent},
+		{http.MethodGet, "/ws/terminal", "", cookie, http.StatusForbidden},
+		{http.MethodGet, "/ws/dashboard?token=" + cookie.Value, origin, nil, http.StatusUnauthorized},
+	} {
+		response := httptest.NewRecorder()
+		protected.ServeHTTP(response, request(tt.method, tt.path, tt.origin, tt.cookie, ""))
+		if response.Code != tt.want {
+			t.Errorf("%s %s returned %d, want %d", tt.method, strings.Split(tt.path, "?")[0], response.Code, tt.want)
+		}
+	}
+
+	status := httptest.NewRecorder()
+	s.handleAuthStatus(status, request(http.MethodGet, "/api/auth/status", "", cookie, ""))
+	if !strings.Contains(status.Body.String(), `"username":"admin"`) {
+		t.Error("status did not restore signed-in user")
+	}
+	logout := httptest.NewRecorder()
+	s.handleLogout(logout, request(http.MethodPost, "/api/auth/logout", origin, cookie, ""))
+	cleared := logout.Result().Cookies()
+	if logout.Code != http.StatusNoContent || len(cleared) != 1 || cleared[0].MaxAge >= 0 {
+		t.Fatal("logout did not expire the cookie")
+	}
+}
+
+func TestCSPReportAcceptsBrowserFormats(t *testing.T) {
+	s := &Server{}
+	for _, tt := range []struct {
+		contentType, body string
+		want              int
+	}{
+		{"application/csp-report", `{"csp-report":{"effective-directive":"script-src"}}`, http.StatusNoContent},
+		{"application/reports+json", `[{"type":"csp-violation","body":{"effectiveDirective":"require-trusted-types-for"}}]`, http.StatusNoContent},
+		{"application/csp-report", "{", http.StatusBadRequest},
+		{"application/csp-report", strings.Repeat(" ", 16<<10+1), http.StatusRequestEntityTooLarge},
+		{"text/plain", "hello", http.StatusUnsupportedMediaType},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/api/csp-report", strings.NewReader(tt.body))
+		r.Header.Set("Content-Type", tt.contentType)
+		response := httptest.NewRecorder()
+		s.handleCSPReport(response, r)
+		if response.Code != tt.want {
+			t.Errorf("%s returned %d, want %d", tt.contentType, response.Code, tt.want)
+		}
+	}
+}
+
+func TestTelemetryBaselineSurvivesDuplicateSnapshots(t *testing.T) {
+	snapshot := func(at, pid int64) []NodeSnapshot {
+		return []NodeSnapshot{{Node: db.Node{ID: "node"}, Instances: []lxd.LXD{{
+			Name: "web", Status: "Running", Telemetry: &lxd.InstanceTelemetry{SampledAtMS: at, PID: pid},
+		}}}}
+	}
+	first, second, duplicate, restarted := snapshot(1000, 42), snapshot(3000, 42), snapshot(3000, 42), snapshot(5000, 43)
+	attachTelemetryBaseline(first, second)
+	attachTelemetryBaseline(second, duplicate)
+	attachTelemetryBaseline(duplicate, restarted)
+	if duplicate[0].Instances[0].PreviousTelemetry != first[0].Instances[0].Telemetry {
+		t.Fatal("duplicate snapshot lost the previous distinct sample")
+	}
+	if restarted[0].Instances[0].PreviousTelemetry != nil {
+		t.Fatal("restart reused counters from the previous process")
 	}
 }

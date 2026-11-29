@@ -38,6 +38,9 @@ export function LXDDetailPage() {
   const isFrozen = lxdItem?.status?.toLowerCase() === 'frozen';
 
   const instanceKey = `${nodeId}/${lxdName}`;
+  const sample = lxdItem?.telemetry;
+  const baseline = lxdItem?.previous_telemetry;
+  const memorySampleAt = sample?.sampled_at_ms ?? clusterSampleAt;
   const memoryMB = lxdItem?.ram_used_mb;
   const memoryAvailable = connected && targetNode?.status === 'online' && isRunning && Number.isFinite(memoryMB) && memoryMB > 0;
   const [memorySeries, setMemorySeries] = useState({ key: '', points: [] });
@@ -52,10 +55,8 @@ export function LXDDetailPage() {
       key: instanceKey,
       points: [...(previous.key === instanceKey ? previous.points.slice(-59) : []), memoryMB],
     }));
-  }, [instanceKey, memoryMB, memoryAvailable, clusterSampleAt]);
+  }, [instanceKey, memoryMB, memoryAvailable, memorySampleAt]);
 
-
-  const sample = lxdItem?.telemetry;
   const telemetryLive = connected && targetNode?.status === 'online' && isRunning;
   const [rateSeries, setRateSeries] = useState(null);
   const rates = telemetryLive && sample && rateSeries?.key === instanceKey ? rateSeries : null;
@@ -66,14 +67,15 @@ export function LXDDetailPage() {
       return;
     }
     setRateSeries(previous => {
-      if (previous?.key === instanceKey && previous.sample.sampled_at_ms === sample.sampled_at_ms) return previous;
-      const calculated = instanceRates(previous?.key === instanceKey ? previous.sample : null, sample);
+      const last = previous?.key === instanceKey ? previous : null;
+      if (last?.sample.sampled_at_ms === sample.sampled_at_ms) return previous;
+      const calculated = instanceRates(baseline ?? last?.sample, sample);
       const append = (metric) => calculated?.[metric] == null
         ? []
-        : [...(previous?.[metric].slice(-59) ?? []), calculated[metric]];
+        : [...(last?.[metric].slice(-59) ?? []), calculated[metric]];
       return { key: instanceKey, sample, cpu: append('cpu'), rx: append('rx'), tx: append('tx') };
     });
-  }, [telemetryLive, instanceKey, sample]);
+  }, [telemetryLive, instanceKey, baseline, sample]);
 
   const cards = [
     { label: 'console.instanceCPU', points: rates?.cpu ?? [], available: telemetryLive && sample?.cpu_usage_ns != null, min: 100,
@@ -370,7 +372,7 @@ export function LXDDetailPage() {
                         {value != null && <strong className="text-sm tabular-nums">{value}{unit}</strong>}
                       </div>
                       {label === 'console.instanceCPU' && <p className="text-xs text-muted-foreground">{t('console.cpuCoreScale')}</p>}
-                      {points.length >= 2 ? (
+                      {points.length > 0 ? (
                         <SVGSparklineChart points={points} color="hsl(var(--primary))"
                           max={Math.max(min, ...points)} height={120} label={t(label)} />
                       ) : available ? <Skeleton className="mt-2 h-32 w-full" />

@@ -177,7 +177,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t('theme.title')}</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
+              <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value, true)}>
                 {[['system', Monitor], ['light', Sun], ['dark', Moon]].map(([mode, Icon]) => (
                   <DropdownMenuRadioItem key={mode} value={mode}><Icon aria-hidden="true" />{t(`theme.${mode}`)}</DropdownMenuRadioItem>
                 ))}

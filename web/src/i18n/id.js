@@ -82,6 +82,7 @@ export const id = {
   'header.updateAvailable': 'Update Tersedia ({v})',
   'header.refresh': 'Refresh Status Kluster',
   'header.logout': 'Keluar Akun',
+  'header.logoutFailed': 'Gagal keluar. Coba lagi.',
   'header.autoUpdate': 'Auto-Update Sistem Space LXD',
   'header.installedCommit': 'Commit terpasang: {v}',
   'header.latestCommit': "GitHub 'rizkykr/space-lxd' commit terbaru: {v}",

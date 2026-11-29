@@ -1,7 +1,7 @@
 export function instanceRates(previous, current) {
   if (!previous || !current) return null;
   const seconds = (current.sampled_at_ms - previous.sampled_at_ms) / 1000;
-  if (!(seconds > 0)) return null;
+  if (!(seconds > 0) || seconds > 10) return null;
   if (previous.pid && current.pid && previous.pid !== current.pid) return null;
 
   const rate = (key, scale = 1) => {
