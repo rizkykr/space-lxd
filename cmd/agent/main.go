@@ -371,6 +371,21 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 			Action: msg.Action,
 		}
 
+		if msg.Action == "benchmark" {
+			go func() {
+				result, err := bench.RunBenchmark()
+				if err != nil {
+					respMsg.Error = err.Error()
+				} else {
+					respMsg.Payload, _ = json.Marshal(result)
+				}
+				wsMu.Lock()
+				_ = conn.WriteJSON(respMsg)
+				wsMu.Unlock()
+			}()
+			return
+		}
+
 		var err error
 		switch msg.Action {
 		case "start":
@@ -439,11 +454,6 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 			log.Printf("🖥️ [Agent] Gathering hardware info for node '%s'...", msg.NodeID)
 			hw := bench.GetHardwareInfo()
 			payload, _ := json.Marshal(hw)
-			respMsg.Payload = payload
-		case "benchmark":
-			log.Printf("⚡ [Agent] Running hardware benchmark for node '%s'...", msg.NodeID)
-			result := bench.RunBenchmark()
-			payload, _ := json.Marshal(result)
 			respMsg.Payload = payload
 		default:
 			err = fmt.Errorf("unknown action '%s'", msg.Action)

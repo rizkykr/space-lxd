@@ -17,7 +17,7 @@ export function NodeLXDsPage() {
   const { nodeId } = useParams({ strict: false });
   const navigate = useNavigate();
   const { nodes, clusterPending, clusterError, retryCluster, addToast, onOpenCreateLXD } = useOutletContext();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState('containers');
   const [terminalOpened, setTerminalOpened] = useState(false);
@@ -171,19 +171,35 @@ export function NodeLXDsPage() {
     }
   };
 
-  const fmt = (n, digits = 1) => {
-    if (n == null || isNaN(n)) return '—';
-    return Number(n).toFixed(digits);
-  };
+  const fmt = (value) => Number.isFinite(value)
+    ? value.toLocaleString(lang, { maximumFractionDigits: 1 })
+    : '—';
+  const cpuRate = (value) => Number.isFinite(value)
+    ? value.toLocaleString(lang, { notation: 'compact', maximumFractionDigits: 2 })
+    : '—';
 
-  const Metric = ({ label, value, unit, color = 'text-foreground' }) => (
-    <div className="p-4 rounded-xl bg-background border border-border space-y-1">
-      <p className="text-[10px] font-mono text-muted-foreground uppercase tracking-wide truncate">{label}</p>
-      <p className={`text-lg font-bold font-mono leading-tight ${color} break-all`}>
-        {value} {unit && <span className="text-[11px] text-muted-foreground font-normal">{unit}</span>}
+  const Metric = ({ label, value, unit, note }) => (
+    <div className="min-w-0 rounded-lg border border-border bg-background p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums">
+        <span className="text-lg">{value}</span>
+        {unit && <span className="text-xs font-normal text-muted-foreground">{unit}</span>}
       </p>
+      {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
     </div>
   );
+
+  const networkMetric = (label, measurement) => {
+    if (measurement?.mbps > 0) {
+      const isGigabit = measurement.mbps >= 1000;
+      return <Metric key={label} label={label} value={fmt(measurement.mbps / (isGigabit ? 1000 : 1))} unit={isGigabit ? 'Gbps' : t('bench.mbps')} />;
+    }
+    const reason = measurement?.error;
+    const note = reason?.startsWith('http_') ? t('bench.netHTTP', { status: reason.slice(5) })
+      : ['dns', 'timeout', 'incomplete', 'connection'].includes(reason) ? t(`bench.netFailure.${reason}`)
+      : t('bench.netUnavailable');
+    return <Metric key={label} label={label} value="—" note={note} />;
+  };
 
   const handleUpdateDomain = async () => {
     setDomainLoading(true);
@@ -418,6 +434,40 @@ export function NodeLXDsPage() {
               </div>
             </Card>
 
+            <Card className="workspace-panel">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="flex items-center gap-2"><Gauge className="size-4" aria-hidden="true" />{t('bench.benchTitle')}</h2>
+                {loadingBenchmark ? <p role="status" className="text-xs text-muted-foreground">{t('bench.running')}</p>
+                  : benchmark && <p className="text-xs text-muted-foreground">{t('bench.duration')} · {fmt(benchmark.duration_sec)} s</p>}
+              </div>
+              {loadingBenchmark ? <SkeletonRows count={2} /> : benchmark ? (
+                <div className="grid gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
+                    <div><h3 className="text-sm font-semibold">{t('bench.speedIndex')}</h3><p className="text-xs text-muted-foreground">{t('bench.indexDesc')}</p></div>
+                    <strong className="text-2xl tabular-nums">{benchmark.speed_index}<span className="text-sm font-normal text-muted-foreground"> / 100</span></strong>
+                  </div>
+                  <section className="grid gap-2">
+                    <div><h3 className="text-sm font-semibold">{t('bench.internet')}</h3><p className="text-xs text-muted-foreground">{t('bench.internetDesc')}</p></div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {networkMetric(t('bench.net'), benchmark.download ?? (benchmark.network_ok ? { mbps: benchmark.network_mbps } : null))}
+                      {networkMetric(t('bench.upload'), benchmark.upload)}
+                    </div>
+                  </section>
+                  <section className="grid gap-2">
+                    <h3 className="text-sm font-semibold">{t('bench.hardwareResults')}</h3>
+                    <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+                      <Metric label={t('bench.cpuSingle')} value={cpuRate(benchmark.cpu_score)} unit={t('bench.opsPerSec')} />
+                      <Metric label={t('bench.cpuMulti')} value={cpuRate(benchmark.cpu_multi_score)} unit={t('bench.opsPerSec')} />
+                      <Metric label={t('bench.memWrite')} value={fmt(benchmark.memory_write_mbs)} unit={t('bench.mbs')} />
+                      <Metric label={t('bench.memRead')} value={fmt(benchmark.memory_read_mbs)} unit={t('bench.mbs')} />
+                      <Metric label={t('bench.diskWrite')} value={fmt(benchmark.disk_write_mbs)} unit={t('bench.mbs')} />
+                      <Metric label={t('bench.diskRead')} value={fmt(benchmark.disk_read_mbs)} unit={t('bench.mbs')} />
+                    </div>
+                  </section>
+                </div>
+              ) : <p className="text-sm text-muted-foreground">{t('bench.benchDesc')}</p>}
+            </Card>
+
             {hardwareQuery.isPending ? (
               <Card className="workspace-panel"><FormSkeleton fields={4} /></Card>
             ) : hardware ? (
@@ -516,68 +566,6 @@ export function NodeLXDsPage() {
               </>
             ) : <DataError retry={hardwareQuery.refetch} />}
 
-            {/* Benchmark */}
-            <Card className="p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono flex items-center gap-2">
-                  <Gauge className="size-3.5" /> {t('bench.benchTitle')}
-                </h3>
-                {loadingBenchmark && (
-                  <span className="text-xs font-mono text-muted-foreground flex items-center gap-2">
-                    <Loader2 className="size-3.5 animate-spin text-primary" /> {t('bench.running')}
-                  </span>
-                )}
-              </div>
-
-              {loadingBenchmark ? <SkeletonRows count={2} /> : benchmark ? (
-                <div className="space-y-5">
-                  {/* Speed Index */}
-                  <div className="p-5 rounded-2xl bg-gradient-to-br from-primary/15 via-background to-emerald-500/10 border border-primary/20">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-foreground uppercase tracking-wider font-mono flex items-center gap-2">
-                          <Zap className="size-4 text-amber-400" /> {t('bench.speedIndex')}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground mt-1">{t('bench.indexDesc')}</p>
-                      </div>
-                      <div className="text-right">
-                        <span className={`text-5xl font-extrabold font-mono ${benchmark.speed_index >= 70 ? 'text-emerald-400' : benchmark.speed_index >= 40 ? 'text-amber-400' : 'text-red-400'}`}>
-                          {benchmark.speed_index}
-                        </span>
-                        <span className="text-sm font-mono text-muted-foreground">/100</span>
-                      </div>
-                    </div>
-                    <div className="mt-3 h-2.5 rounded-full bg-background border border-border overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-700 ${benchmark.speed_index >= 70 ? 'bg-emerald-400' : benchmark.speed_index >= 40 ? 'bg-amber-400' : 'bg-red-400'}`}
-                        style={{ width: `${Math.min(100, Math.max(0, benchmark.speed_index))}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Metric grid */}
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                    <Metric label={t('bench.cpuSingle')} value={fmt(benchmark.cpu_score, 0)} unit={t('bench.opsPerSec')} color="text-sky-400" />
-                    <Metric label={t('bench.cpuMulti')} value={fmt(benchmark.cpu_multi_score, 0)} unit={t('bench.opsPerSec')} color="text-sky-400" />
-                    <Metric label={t('bench.memWrite')} value={fmt(benchmark.memory_write_mbs)} unit={t('bench.mbs')} color="text-purple-400" />
-                    <Metric label={t('bench.memRead')} value={fmt(benchmark.memory_read_mbs)} unit={t('bench.mbs')} color="text-purple-400" />
-                    <Metric label={t('bench.diskWrite')} value={fmt(benchmark.disk_write_mbs)} unit={t('bench.mbs')} color="text-cyan-400" />
-                    <Metric label={t('bench.diskRead')} value={fmt(benchmark.disk_read_mbs)} unit={t('bench.mbs')} color="text-cyan-400" />
-                    <Metric
-                      label={t('bench.net')}
-                      value={benchmark.network_ok ? fmt(benchmark.network_mbps) : '—'}
-                      unit={benchmark.network_ok ? t('bench.mbps') : t('bench.netUnreachable')}
-                      color="text-emerald-400"
-                    />
-                    <Metric label={t('bench.duration')} value={benchmark.duration_sec != null ? `${benchmark.duration_sec.toFixed(1)} s` : '—'} />
-                  </div>
-                </div>
-              ) : (
-                <div className="p-8 text-center text-xs font-mono text-muted-foreground border border-dashed border-border rounded-xl">
-                  {t('bench.benchDesc')}
-                </div>
-              )}
-            </Card>
           </div>
 
         {activeTab === 'details' && (

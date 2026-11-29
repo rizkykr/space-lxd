@@ -1052,7 +1052,11 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(hw)
 			return
 		case "benchmark":
-			result := bench.RunBenchmark()
+			result, err := bench.RunBenchmark()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(result)
 			return
@@ -1174,7 +1178,7 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		rpcTimeout = 5 * time.Minute
 	}
 	if req.Action == "benchmark" {
-		rpcTimeout = 2 * time.Minute
+		rpcTimeout = 40 * time.Second
 	}
 
 	if req.Action == "launch" && r.URL.Query().Get("stream") == "true" {
@@ -1219,6 +1223,14 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 
 	// Hardware info & benchmark responses return their payload directly.
 	if req.Action == "get_hardware" || req.Action == "benchmark" {
+		if resp.Error != "" {
+			status := http.StatusBadGateway
+			if resp.Error == bench.ErrBenchmarkRunning.Error() {
+				status = http.StatusConflict
+			}
+			http.Error(w, resp.Error, status)
+			return
+		}
 		if len(resp.Payload) > 0 {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(resp.Payload)

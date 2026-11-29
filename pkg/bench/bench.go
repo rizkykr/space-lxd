@@ -6,10 +6,9 @@ package bench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -56,18 +56,25 @@ type NetInfo struct {
 	Addresses []string `json:"addresses"`
 }
 
+type NetworkMeasurement struct {
+	Mbps  float64 `json:"mbps"`
+	Error string  `json:"error,omitempty"`
+}
+
 type BenchmarkResult struct {
-	Timestamp      string  `json:"timestamp"`
-	DurationSec    float64 `json:"duration_sec"`
-	CPUScore       float64 `json:"cpu_score"`       // single-thread ops/s
-	CPUMultiScore  float64 `json:"cpu_multi_score"` // multi-thread ops/s
-	MemoryWriteMBs float64 `json:"memory_write_mbs"`
-	MemoryReadMBs  float64 `json:"memory_read_mbs"`
-	DiskWriteMBs   float64 `json:"disk_write_mbs"`
-	DiskReadMBs    float64 `json:"disk_read_mbs"`
-	NetworkMbps    float64 `json:"network_mbps"`
-	NetworkOK      bool    `json:"network_ok"`
-	SpeedIndex     int     `json:"speed_index"`
+	Download       NetworkMeasurement `json:"download"`
+	Upload         NetworkMeasurement `json:"upload"`
+	Timestamp      string             `json:"timestamp"`
+	DurationSec    float64            `json:"duration_sec"`
+	CPUScore       float64            `json:"cpu_score"`       // single-thread ops/s
+	CPUMultiScore  float64            `json:"cpu_multi_score"` // multi-thread ops/s
+	MemoryWriteMBs float64            `json:"memory_write_mbs"`
+	MemoryReadMBs  float64            `json:"memory_read_mbs"`
+	DiskWriteMBs   float64            `json:"disk_write_mbs"`
+	DiskReadMBs    float64            `json:"disk_read_mbs"`
+	NetworkMbps    float64            `json:"network_mbps"`
+	NetworkOK      bool               `json:"network_ok"`
+	SpeedIndex     int                `json:"speed_index"`
 }
 
 // ── Hardware discovery ──────────────────────────────────────────────────────────
@@ -309,15 +316,24 @@ const (
 	refCPUScore = 200_000_000.0 // single-thread integer loop ops/s on a modern desktop
 	refMemMBs   = 8000.0
 	refDiskMBs  = 1200.0
-	refNetMbps  = 200.0
-	memBenchMB  = 256
-	diskBenchMB = 256
+	memBenchMB  = 64
+	diskBenchMB = 128
 )
 
-func RunBenchmark() BenchmarkResult {
+var (
+	benchmarkRunning    atomic.Bool
+	benchmarkSink       atomic.Uint64
+	ErrBenchmarkRunning = errors.New("a benchmark is already running on this node")
+)
+
+func RunBenchmark() (BenchmarkResult, error) {
+	if !benchmarkRunning.CompareAndSwap(false, true) {
+		return BenchmarkResult{}, ErrBenchmarkRunning
+	}
+	defer benchmarkRunning.Store(false)
 	start := time.Now()
 
-	threads := runtime.NumCPU()
+	threads := runtime.GOMAXPROCS(0)
 	if threads > 8 {
 		threads = 8
 	}
@@ -325,7 +341,7 @@ func RunBenchmark() BenchmarkResult {
 	cpuMulti := benchCPUMulti(600*time.Millisecond, threads)
 	memWrite, memRead := benchMemory(memBenchMB)
 	diskWrite, diskRead := benchDisk(diskBenchMB)
-	netMbps, netOK := benchNetwork()
+	download, upload := benchNetwork()
 
 	result := BenchmarkResult{
 		Timestamp:      time.Now().UTC().Format(time.RFC3339),
@@ -335,12 +351,14 @@ func RunBenchmark() BenchmarkResult {
 		MemoryReadMBs:  memRead,
 		DiskWriteMBs:   diskWrite,
 		DiskReadMBs:    diskRead,
-		NetworkMbps:    netMbps,
-		NetworkOK:      netOK,
+		Download:       download,
+		Upload:         upload,
+		NetworkMbps:    download.Mbps,
+		NetworkOK:      download.Error == "",
 	}
 	result.SpeedIndex = computeIndex(result)
 	result.DurationSec = time.Since(start).Seconds()
-	return result
+	return result, nil
 }
 
 func benchCPUSingle(d time.Duration) float64 {
@@ -354,7 +372,7 @@ func benchCPUSingle(d time.Duration) float64 {
 		}
 		iters += batch
 	}
-	_ = x
+	benchmarkSink.Store(x)
 	elapsed := time.Since(start).Seconds()
 	if elapsed <= 0 {
 		return 0
@@ -395,7 +413,7 @@ func benchMemory(sizeMB int) (writeMBs, readMBs float64) {
 		sum += uint64(b)
 	}
 	readMBs = float64(sizeMB) / time.Since(start).Seconds()
-	_ = sum
+	benchmarkSink.Store(sum)
 	return writeMBs, readMBs
 }
 
@@ -449,37 +467,6 @@ func benchDisk(sizeMB int) (writeMBs, readMBs float64) {
 	return writeMBs, readMBs
 }
 
-var netTestURLs = []string{
-	"https://proof.ovh.net/files/5Mb.dat",
-	"https://speed.hetzner.de/10MB.bin",
-	"https://speedtest.tele2.net/5MB.zip",
-}
-
-func benchNetwork() (mbps float64, ok bool) {
-	client := &http.Client{Timeout: 10 * time.Second}
-	for _, u := range netTestURLs {
-		start := time.Now()
-		resp, err := client.Get(u)
-		if err != nil {
-			continue
-		}
-		n, err := io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-		if err != nil {
-			continue
-		}
-		secs := time.Since(start).Seconds()
-		if secs <= 0 || n < 50_000 {
-			continue
-		}
-		mbps = float64(n) * 8 / secs / 1_000_000
-		if mbps > 0 {
-			return mbps, true
-		}
-	}
-	return 0, false
-}
-
 func clamp(v float64) float64 {
 	if v < 0 {
 		return 0
@@ -494,10 +481,5 @@ func computeIndex(r BenchmarkResult) int {
 	cpuIdx := clamp(r.CPUScore / refCPUScore * 100)
 	memIdx := clamp(((r.MemoryWriteMBs + r.MemoryReadMBs) / 2) / refMemMBs * 100)
 	diskIdx := clamp(((r.DiskWriteMBs + r.DiskReadMBs) / 2) / refDiskMBs * 100)
-	netIdx := 0.0
-	if r.NetworkOK {
-		netIdx = clamp(r.NetworkMbps / refNetMbps * 100)
-	}
-	idx := 0.4*cpuIdx + 0.2*memIdx + 0.2*diskIdx + 0.2*netIdx
-	return int(idx)
+	return int(0.5*cpuIdx + 0.25*memIdx + 0.25*diskIdx)
 }

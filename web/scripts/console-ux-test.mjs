@@ -202,6 +202,24 @@ try {
     await chooseEntitySection(page, nodeMenu, 'Hardware & Benchmark');
     await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
     await assertFits(page, 'node hardware');
+    let benchmarkRuns = 0;
+    await page.route('**/api/nodes/local-master/action', async route => {
+      if (route.request().postDataJSON().action !== 'benchmark') return route.fallback();
+      benchmarkRuns += 1;
+      await route.fulfill({ json: {
+        speed_index: 70, duration_sec: 5, cpu_score: 2.2e9, cpu_multi_score: 15e9,
+        memory_write_mbs: 874, memory_read_mbs: 2102, disk_write_mbs: 687, disk_read_mbs: 11251,
+        download: { mbps: 145 }, upload: benchmarkRuns === 1 ? { mbps: 36.5 } : { mbps: 0, error: 'dns' },
+      } });
+    });
+    await page.getByRole('button', { name: 'Run Benchmark' }).click();
+    await page.getByText('Internet Download', { exact: true }).waitFor();
+    await page.getByText('Internet Upload', { exact: true }).waitFor();
+    await page.getByText('36.5', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Run Benchmark' }).click();
+    await page.getByText('DNS lookup failed.', { exact: true }).waitFor();
+    await page.getByText('145', { exact: true }).waitFor();
+    await assertFits(page, 'benchmark results');
     await chooseEntitySection(page, nodeMenu, 'Host Terminal');
     await page.getByRole('heading', { name: 'Host Terminal' }).waitFor();
     await assertFits(page, 'host terminal');
@@ -336,7 +354,7 @@ try {
   assert.ok(initialRows > 8);
   assert.equal(await terminalPage.locator('.xterm-rows > div').count(), initialRows);
   await terminalPage.setViewportSize({ width: 720, height: 760 });
-  const [nextCols] = await Promise.race([
+  const [nextCols, nextRows] = await Promise.race([
     resize.promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error('Terminal did not send a resize frame')), 5000).unref()),
   ]);
@@ -345,7 +363,11 @@ try {
   terminalSocket.send(Buffer.from(Array.from({ length: 1200 }, (_, index) => `Output line ${index + 1}\r\n`).join('')));
   await terminalPage.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Output line 1200'));
   assert.ok(await terminalPage.locator('.xterm-rows > div').count() < 100, 'scrollback should not create DOM rows');
-  await terminalPage.locator('.xterm-viewport').evaluate(viewport => { viewport.scrollTop = 0; });
+  // Navigate the terminal buffer through xterm, whose viewport scroll sync is asynchronous.
+  await terminalPage.locator('.xterm-helper-textarea').focus();
+  for (let i = 0; i < Math.ceil(1210 / (nextRows - 1)); i += 1) {
+    await terminalPage.keyboard.press('Shift+PageUp');
+  }
   await terminalPage.waitForFunction(expected => document.querySelector('.xterm-rows')?.textContent.includes(expected), transcript);
   await terminalPage.close();
 
