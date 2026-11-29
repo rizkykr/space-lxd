@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { formatByteRate, instanceRates } from '../src/utils/instanceTelemetry.js';
 
 const browser = await chromium.launch({ chromiumSandbox: true });
 const errors = [];
@@ -12,7 +13,7 @@ const masterName = 'nusatirtateknologi.cloud (Master)';
 const sample = [{
   id: 'local-master', name: masterName, status: 'online', is_master: true, ip: '10.0.0.12', cpu_usage_pct: 32,
   ram_used_mb: 8192, ram_total_mb: 32768, storage_used_gb: 188, storage_total_gb: 512,
-  instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8', ram_used_mb: 128, ram_limit_mb: 1024 }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
+  instances: [{ name: 'web-prod', status: 'Running', type: 'container', ipv4: '10.0.2.8', ram_used_mb: 128, ram_limit_mb: 1024, telemetry: { sampled_at_ms: 1000, pid: 42, cpu_usage_ns: 0, rx_bytes: 0, tx_bytes: 0 } }, { name: 'db-stage', status: 'Stopped', type: 'virtual-machine', ipv4: '10.0.2.9' }]
 }, { id: 'worker-1', name: 'Boreal', status: 'online', ip: '10.0.0.13', instances: [] }];
 
 async function makePage(viewport, { auth = true, setup = false, theme = 'light' } = {}) {
@@ -128,11 +129,20 @@ try {
   await desktop.getByText('128 MB', { exact: true }).waitFor();
   const updated = structuredClone(sample);
   updated[0].instances[0].ram_used_mb = 256;
+  updated[0].instances[0].telemetry = { sampled_at_ms: 3000, pid: 42, cpu_usage_ns: 1e9, rx_bytes: 4e6, tx_bytes: 1.5e6 };
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
   const telemetry = desktop.getByRole('img', { name: 'Instance memory' });
   await telemetry.waitFor();
   await desktop.getByText('256 MB', { exact: true }).waitFor();
   assert.ok(await telemetry.locator('path[fill="none"]').getAttribute('d'));
+  for (const value of ['50%', '2 MB/s', '750 KB/s']) await desktop.getByText(value, { exact: true }).waitFor();
+  updated[0].instances[0].telemetry = { sampled_at_ms: 5000, pid: 42, cpu_usage_ns: 2e9, rx_bytes: 8e6, tx_bytes: 3e6 };
+  dashboardSockets.get(desktop).send(JSON.stringify(updated));
+  for (const name of ['Instance CPU', 'Network received (RX)', 'Network sent (TX)']) {
+    await desktop.getByRole('img', { name, exact: true }).waitFor();
+  }
+  assert.equal(formatByteRate(1.5e9, 'en'), '1.5 GB/s');
+  assert.equal(instanceRates({ sampled_at_ms: 1000, pid: 42 }, { sampled_at_ms: 2000, pid: 43 }), null);
   updated[0].instances[0].status = 'Stopped';
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
   await telemetry.waitFor({ state: 'hidden' });

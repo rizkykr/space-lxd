@@ -19,29 +19,39 @@ import (
 )
 
 type LXD struct {
-	Name           string            `json:"name"`
-	Type           string            `json:"type"`   // "container" or "virtual-machine"
-	Status         string            `json:"status"` // "Running", "Stopped", "Frozen"
-	IPv4           string            `json:"ipv4"`
-	RAMUsedMB      int64             `json:"ram_used_mb"`
-	RAMLimitMB     int64             `json:"ram_limit_mb"`
-	CPUCores       int               `json:"cpu_cores"`
-	CPUUsagePct    float64           `json:"cpu_usage_pct"`
-	DiskGB         int               `json:"disk_gb"`
-	Autostart      bool              `json:"autostart"`
-	OSImage        string            `json:"os_image"`
-	OSName         string            `json:"os_name"`
-	OSRelease      string            `json:"os_release"`
-	OSArchitecture string            `json:"os_architecture"`
-	Timezone       string            `json:"timezone"`
-	CreatedAt      string            `json:"created_at"`
-	TemplatePreset string            `json:"template_preset"`
-	StoragePool    string            `json:"storage_pool"`
-	Network        string            `json:"network"`
-	Privileged     bool              `json:"privileged"`
-	Nesting        bool              `json:"nesting"`
-	MemorySwap     bool              `json:"memory_swap"`
-	Config         map[string]string `json:"config,omitempty"`
+	Telemetry      *InstanceTelemetry `json:"telemetry,omitempty"`
+	Name           string             `json:"name"`
+	Type           string             `json:"type"`   // "container" or "virtual-machine"
+	Status         string             `json:"status"` // "Running", "Stopped", "Frozen"
+	IPv4           string             `json:"ipv4"`
+	RAMUsedMB      int64              `json:"ram_used_mb"`
+	RAMLimitMB     int64              `json:"ram_limit_mb"`
+	CPUCores       int                `json:"cpu_cores"`
+	CPUUsagePct    float64            `json:"cpu_usage_pct"`
+	DiskGB         int                `json:"disk_gb"`
+	Autostart      bool               `json:"autostart"`
+	OSImage        string             `json:"os_image"`
+	OSName         string             `json:"os_name"`
+	OSRelease      string             `json:"os_release"`
+	OSArchitecture string             `json:"os_architecture"`
+	Timezone       string             `json:"timezone"`
+	CreatedAt      string             `json:"created_at"`
+	TemplatePreset string             `json:"template_preset"`
+	StoragePool    string             `json:"storage_pool"`
+	Network        string             `json:"network"`
+	Privileged     bool               `json:"privileged"`
+	Nesting        bool               `json:"nesting"`
+	MemorySwap     bool               `json:"memory_swap"`
+	Config         map[string]string  `json:"config,omitempty"`
+}
+
+// InstanceTelemetry carries cumulative counters sampled by the local LXD client.
+type InstanceTelemetry struct {
+	SampledAtMS int64  `json:"sampled_at_ms"`
+	PID         int64  `json:"pid,omitempty"`
+	CPUUsageNS  *int64 `json:"cpu_usage_ns,omitempty"`
+	RXBytes     *int64 `json:"rx_bytes,omitempty"`
+	TXBytes     *int64 `json:"tx_bytes,omitempty"`
 }
 
 type Instance = LXD
@@ -332,9 +342,17 @@ func (c *Client) ListInstances() ([]LXD, error) {
 			Status string            `json:"status"`
 			Config map[string]string `json:"config"`
 			State  *struct {
-				CPU     map[string]interface{} `json:"cpu"`
+				PID int64 `json:"pid"`
+				CPU struct {
+					Usage *int64 `json:"usage"`
+				} `json:"cpu"`
 				Memory  map[string]interface{} `json:"memory"`
 				Network map[string]struct {
+					Type     string `json:"type"`
+					Counters struct {
+						RX *int64 `json:"bytes_received"`
+						TX *int64 `json:"bytes_sent"`
+					} `json:"counters"`
 					Addresses []struct {
 						Family  string `json:"family"`
 						Address string `json:"address"`
@@ -348,12 +366,29 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		return nil, err
 	}
 
-	var instances []LXD
+	instances := make([]LXD, 0, len(apiResp.Metadata))
+	sampledAt := time.Now().UnixMilli()
 	for _, item := range apiResp.Metadata {
 		ipv4 := "-"
 		ramUsed := int64(0)
+		var telemetry *InstanceTelemetry
 		if item.State != nil {
-			for _, netItem := range item.State.Network {
+			telemetry = &InstanceTelemetry{SampledAtMS: sampledAt, PID: item.State.PID}
+			if usage := item.State.CPU.Usage; usage != nil && *usage >= 0 {
+				telemetry.CPUUsageNS = usage
+			}
+			var rx, tx int64
+			for name, netItem := range item.State.Network {
+				if name != "lo" && netItem.Type != "loopback" {
+					if netItem.Counters.RX != nil && *netItem.Counters.RX >= 0 {
+						rx += *netItem.Counters.RX
+						telemetry.RXBytes = &rx
+					}
+					if netItem.Counters.TX != nil && *netItem.Counters.TX >= 0 {
+						tx += *netItem.Counters.TX
+						telemetry.TXBytes = &tx
+					}
+				}
 				for _, addr := range netItem.Addresses {
 					if addr.Family == "inet" && addr.Address != "127.0.0.1" {
 						ipv4 = addr.Address
@@ -397,6 +432,7 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		diskGB, _ := strconv.Atoi(item.Config["user.space_lxd.disk_gb"])
 
 		instances = append(instances, LXD{
+			Telemetry:      telemetry,
 			Name:           item.Name,
 			Type:           instType,
 			Status:         item.Status,
@@ -460,7 +496,7 @@ func (c *Client) listInstancesFallback() ([]LXD, error) {
 		return []LXD{}, err
 	}
 
-	var instances []LXD
+	instances := []LXD{}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {

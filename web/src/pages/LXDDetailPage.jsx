@@ -6,6 +6,7 @@ import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
 import { EntityBreadcrumb, FactPanel, SectionNavigation } from '../components/ui/workspace';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../components/ui/primitives';
+import { formatByteRate, instanceRates } from '../utils/instanceTelemetry';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
@@ -16,7 +17,7 @@ export function LXDDetailPage() {
   const { nodeId, lxdName } = useParams({ strict: false });
   const navigate = useNavigate();
   const { nodes, clusterPending, clusterError, retryCluster, clusterSampleAt, connected, addToast } = useOutletContext();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [activeTab, setActiveTab] = useState('overview');
   const [terminalOpened, setTerminalOpened] = useState(false);
@@ -51,6 +52,37 @@ export function LXDDetailPage() {
     }));
   }, [instanceKey, memoryMB, memoryAvailable, clusterSampleAt]);
 
+
+  const sample = lxdItem?.telemetry;
+  const telemetryLive = connected && targetNode?.status === 'online' && isRunning;
+  const [rateSeries, setRateSeries] = useState(null);
+  const rates = telemetryLive && sample && rateSeries?.key === instanceKey ? rateSeries : null;
+
+  useEffect(() => {
+    if (!telemetryLive || !sample) {
+      setRateSeries(null);
+      return;
+    }
+    setRateSeries(previous => {
+      if (previous?.key === instanceKey && previous.sample.sampled_at_ms === sample.sampled_at_ms) return previous;
+      const calculated = instanceRates(previous?.key === instanceKey ? previous.sample : null, sample);
+      const append = (metric) => calculated?.[metric] == null
+        ? []
+        : [...(previous?.[metric].slice(-59) ?? []), calculated[metric]];
+      return { key: instanceKey, sample, cpu: append('cpu'), rx: append('rx'), tx: append('tx') };
+    });
+  }, [telemetryLive, instanceKey, sample]);
+
+  const cards = [
+    { label: 'console.instanceCPU', points: rates?.cpu ?? [], available: telemetryLive && sample?.cpu_usage_ns != null, min: 100,
+      value: rates?.cpu.at(-1)?.toLocaleString(lang, { maximumFractionDigits: 1 }), unit: '%' },
+    { label: 'console.instanceMemory', points: memoryPoints, available: memoryAvailable, min: lxdItem?.ram_limit_mb || 1,
+      value: memoryAvailable ? memoryMB.toLocaleString(lang) : null, unit: ' MB' },
+    { label: 'console.instanceRX', points: rates?.rx ?? [], available: telemetryLive && sample?.rx_bytes != null, min: 1,
+      value: rates?.rx.length ? formatByteRate(rates.rx.at(-1), lang) : null },
+    { label: 'console.instanceTX', points: rates?.tx ?? [], available: telemetryLive && sample?.tx_bytes != null, min: 1,
+      value: rates?.tx.length ? formatByteRate(rates.tx.at(-1), lang) : null },
+  ];
 
   const [configForm, setConfigForm] = useState({
     ram_gb: lxdItem?.ram_limit_mb ? Math.max(1, Math.round(lxdItem.ram_limit_mb / 1024)) : 2,
@@ -439,18 +471,23 @@ export function LXDDetailPage() {
               </Card>
 
               <Card className="workspace-panel">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2>{t('detail.telemetry')}</h2>
-                    <p className="text-sm text-muted-foreground">{t('console.instanceMemory')}</p>
-                  </div>
-                  {memoryAvailable && <strong className="text-sm tabular-nums">{memoryMB.toLocaleString()} MB</strong>}
+                <h2>{t('detail.telemetry')}</h2>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {cards.map(({ label, points, available, min, value, unit }) => (
+                    <section key={label} className="min-w-0 rounded-lg border border-border p-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="text-sm font-semibold">{t(label)}</h3>
+                        {value != null && <strong className="text-sm tabular-nums">{value}{unit}</strong>}
+                      </div>
+                      {label === 'console.instanceCPU' && <p className="text-xs text-muted-foreground">{t('console.cpuCoreScale')}</p>}
+                      {points.length >= 2 ? (
+                        <SVGSparklineChart points={points} color="hsl(var(--primary))"
+                          max={Math.max(min, ...points)} height={120} label={t(label)} />
+                      ) : available ? <Skeleton className="mt-2 h-32 w-full" />
+                        : <p className="console-empty">{t(label === 'console.instanceMemory' ? 'console.telemetryUnavailable' : 'console.instanceMetricUnavailable')}</p>}
+                    </section>
+                  ))}
                 </div>
-                {memoryPoints.length >= 2 ? (
-                  <SVGSparklineChart points={memoryPoints} color="hsl(var(--primary))"
-                    max={Math.max(lxdItem.ram_limit_mb || 0, ...memoryPoints, 1)} height={120}
-                    label={t('console.instanceMemory')} />
-                ) : memoryAvailable ? <Skeleton className="h-32 w-full" /> : <p role="status" className="console-empty">{t('console.telemetryUnavailable')}</p>}
               </Card>
             </div>
           )}
