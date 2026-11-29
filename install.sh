@@ -567,6 +567,11 @@ deploy_master() (
   revision="$(git -C "$stage/app" rev-parse --short HEAD)"
   info "Commit     $revision"
   install_node_lts >>"$build_log" 2>&1
+  # The systemd updater can run without HOME, so Go cannot derive either cache path.
+  local go_cache_dir=/var/cache/space-lxd
+  install -d -m 0700 -o root -g root "$go_cache_dir" "$go_cache_dir/go-build" "$go_cache_dir/go-mod" ||
+    error "Could not prepare the Go build caches in $go_cache_dir."
+  export GOCACHE="$go_cache_dir/go-build" GOMODCACHE="$go_cache_dir/go-mod"
   install_golang_latest "$stage/app" >>"$build_log" 2>&1
   source "$stage/app/scripts/lib/terminal.sh"
   if [ "$verbose" -eq 1 ]; then
