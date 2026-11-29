@@ -98,10 +98,50 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await mobile.keyboard.press('Escape');
   await mobile.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' });
   assert.equal(await mobile.getByRole('button', { name: 'Navigation' }).evaluate(el => el === document.activeElement), true);
+  const mobileNav = mobile.getByRole('button', { name: 'Navigation' });
+  const drawer = mobile.getByRole('dialog', { name: 'Navigation' });
+  const settleDrawer = () => drawer.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
+  await mobileNav.click();
+  await settleDrawer();
+  await mobile.mouse.click(319, 200);
+  await drawer.waitFor({ state: 'hidden' });
+
+  await mobileNav.click();
+  await settleDrawer();
+  const currentPath = new URL(mobile.url()).pathname;
+  const linkBox = await drawer.getByRole('link').first().boundingBox();
+  await mobile.mouse.move(linkBox.x + 30, linkBox.y + 12);
+  await mobile.mouse.down();
+  await mobile.mouse.move(linkBox.x + 10, linkBox.y + 12, { steps: 5 });
+  await mobile.mouse.up();
+  assert.equal(await drawer.isVisible(), true);
+  assert.equal(new URL(mobile.url()).pathname, currentPath);
+  await settleDrawer();
+  await mobile.mouse.move(190, 210);
+  await mobile.mouse.down();
+  await mobile.mouse.move(55, 211, { steps: 12 });
+  await mobile.mouse.up();
+  await drawer.waitFor({ state: 'hidden' });
+  assert.equal(new URL(mobile.url()).pathname, currentPath);
+  await mobileNav.click();
+  await settleDrawer();
+  const touch = await mobile.context().newCDPSession(mobile);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 190, y: 210 }] });
+  for (const x of [175, 150, 120, 85, 55]) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 210 }] });
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await drawer.waitFor({ state: 'hidden' });
   await mobile.getByRole('button', { name: 'Create instance' }).click();
   const wizard = mobile.getByRole('dialog', { name: 'Create LXD Container Wizard' });
   await wizard.waitFor();
   assert.equal(await wizard.evaluate(el => el.matches(':modal')), true);
+  await wizard.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
+  await mobile.mouse.click(1, 200);
+  await wizard.waitFor({ state: 'hidden' });
+  await mobile.getByRole('button', { name: 'Create instance' }).click();
+  await wizard.waitFor();
   assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true);
   await wizard.getByRole('button', { name: 'Next: Choose OS Image' }).click();
   await wizard.getByRole('alert').filter({ hasText: 'Container name is required!' }).waitFor();
@@ -125,7 +165,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
   await joinDialog.waitFor();
   assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
-  await mobile.keyboard.press('Escape');
+  await mobile.mouse.click(1, 200);
   await joinDialog.waitFor({ state: 'hidden' });
   for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
     await mobile.goto(base + route);

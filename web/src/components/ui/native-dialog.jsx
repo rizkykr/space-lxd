@@ -1,8 +1,16 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from './primitives';
 
-export function NativeDialog({ children, className = '', onClose, busy = false, lightDismiss = false, returnFocus, ...props }) {
+export function NativeDialog({ children, className = '', onClose, busy = false, lightDismiss = true, returnFocus, ...props }) {
   const ref = useRef(null);
+  const outsidePress = useRef(false);
+
+  function isBackdrop(event) {
+    const dialog = event.currentTarget;
+    if (event.target !== dialog) return false;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+  }
 
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -20,16 +28,22 @@ export function NativeDialog({ children, className = '', onClose, busy = false, 
     closedby={busy ? 'none' : lightDismiss ? 'any' : 'closerequest'}
     onCancel={event => { if (busy) event.preventDefault(); }}
     onClose={event => {
-      if (event.currentTarget.open) return;
-      onClose?.();
-      returnFocus?.current?.focus();
-    }}
-    onClick={event => {
       const dialog = event.currentTarget;
-      if (!lightDismiss || busy || 'closedBy' in dialog || event.target !== dialog) return;
-      const { left, right, top, bottom } = dialog.getBoundingClientRect();
-      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
-        dialog.close();
+      if (dialog.open) return;
+      returnFocus?.current?.focus();
+      const transitions = dialog.getAnimations?.().filter(animation => animation.transitionProperty === 'translate');
+      if (transitions?.length) {
+        void Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
+          if (dialog.isConnected && !dialog.open) onClose?.();
+        });
+      } else {
+        onClose?.();
+      }
+    }}
+    onPointerDownCapture={event => { outsidePress.current = event.isPrimary && isBackdrop(event); }}
+    onClick={event => {
+      if (lightDismiss && !busy && !('closedBy' in event.currentTarget) && outsidePress.current && isBackdrop(event)) {
+        event.currentTarget.close();
       }
     }}
   >{children}</dialog>;

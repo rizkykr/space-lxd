@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NativeDialog } from '../ui/native-dialog';
+import { MobileDrawer } from './MobileDrawer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, clusterKey, requestJSON } from '../../utils/queries';
 import { Outlet } from '@tanstack/react-router';
@@ -129,9 +129,7 @@ export function ProtectedLayout() {
 
       {/* Mobile Off-Canvas Canvas Sidebar Drawer (Single Clean Edge-to-Edge Layer) */}
       {mobileNavOpen && (
-        <NativeDialog className="console-drawer-panel" aria-label={t('console.navigation')} lightDismiss onClose={() => setMobileNavOpen(false)}>
-          <Sidebar onNavigate={() => setMobileNavOpen(false)} onClose={() => setMobileNavOpen(false)} isMobile />
-        </NativeDialog>
+        <MobileDrawer label={t('console.navigation')} onClose={() => setMobileNavOpen(false)} />
       )}
 
       {/* Main Content Viewport */}
