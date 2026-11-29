@@ -23,7 +23,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const navigate = useNavigate();
   const username = user?.username || 'admin';
 
-  const { data: versionInfo } = useQuery(apiQuery(['system-version'], '/api/system/version', {
+  const { data: versionInfo, isFetching: checkingVersion, isError: versionError, refetch: checkVersion } = useQuery(apiQuery(['system-version'], '/api/system/version', {
     staleTime: 60_000,
     refetchInterval: 60_000,
   }));
@@ -32,6 +32,13 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const [updateLogs, setUpdateLogs] = useState([]);
   const [updateSuccess, setUpdateSuccess] = useState(false);
   const updateLogRef = useRef(null);
+  const updateDisabled = versionInfo?.dashboard_update_enabled === false;
+  const versionKnown = Boolean(versionInfo?.current_commit && versionInfo.current_commit !== 'v1.0.0' && versionInfo.latest_commit);
+  const upToDate = !versionError && versionKnown && !versionInfo.has_update;
+  const openUpdate = () => {
+    setShowUpdateModal(true);
+    void checkVersion();
+  };
   useEffect(() => {
     const log = updateLogRef.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -153,7 +160,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               className="console-update-trigger"
               aria-label={t('header.updateAvailable', { v: versionInfo.latest_commit })}
               aria-haspopup="dialog"
-              onClick={() => setShowUpdateModal(true)}
+              onClick={openUpdate}
             >
               <ArrowUpCircle aria-hidden="true" />
               <span>{t('header.updateLabel')}</span>
@@ -173,6 +180,9 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               <DropdownMenuGroup>
                 <DropdownMenuItem onSelect={() => navigate({ to: '/profile' })}>
                   <UserRound aria-hidden="true" />{t('nav.profile')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={openUpdate} aria-haspopup="dialog">
+                  <ArrowUpCircle aria-hidden="true" />{t('header.systemUpdate')}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -214,10 +224,21 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
                 <h3 id="system-update-title" className="font-semibold text-lg text-foreground">{t('header.autoUpdate')}</h3>
                 <p className="text-xs text-muted-foreground font-mono">
                   {versionInfo?.current_commit && <>{t('header.installedCommit', { v: versionInfo.current_commit })}<br /></>}
-                  {t('header.latestCommit', { v: versionInfo?.latest_commit || 'main' })}
+                  {versionInfo?.latest_commit && t('header.latestCommit', { v: versionInfo.latest_commit })}
                 </p>
               </div>
             </div>
+
+            <p role="status" className="text-sm text-muted-foreground">
+              {checkingVersion ? t('header.checkingVersion')
+                : versionError || !versionKnown ? t('header.versionUnavailable')
+                  : upToDate ? t('header.upToDate') : t('header.updateAvailable', { v: versionInfo.latest_commit })}
+            </p>
+            {updateDisabled && (
+              <p className="text-sm text-muted-foreground">
+                {t('header.dashboardUpdateDisabled')} <code>sudo space-lxd update</code>
+              </p>
+            )}
 
             {versionInfo?.commit_message && (
               <div className="p-3 bg-muted/40 rounded-lg border border-border/50 text-xs font-mono text-muted-foreground">
@@ -249,7 +270,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
                 variant="default"
                 size="sm"
                 onClick={updateSuccess ? () => window.location.reload() : handleStartUpdate}
-                disabled={updating}
+                disabled={updating || (!updateSuccess && (updateDisabled || upToDate || checkingVersion))}
                 className="min-h-11"
               >
                 {updating ? (

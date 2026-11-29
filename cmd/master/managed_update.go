@@ -65,9 +65,15 @@ func readManagedUpdateLog(directory, id string) string {
 	return strings.TrimSpace(output)
 }
 
+const managedUpdateUnit = "space-lxd-update.service"
+
+func managedDashboardUpdatesEnabled() bool {
+	return fileExists("/etc/systemd/system/" + managedUpdateUnit)
+}
+
 func (s *Server) handleManagedSystemUpdate(w http.ResponseWriter, r *http.Request) {
-	const unit = "space-lxd-update.service"
-	if !fileExists("/etc/systemd/system/" + unit) {
+	const unit = managedUpdateUnit
+	if !managedDashboardUpdatesEnabled() {
 		http.Error(w, "Dashboard updates have not been enabled. Run the installer with --enable-dashboard-updates or update with sudo space-lxd update -y.", http.StatusServiceUnavailable)
 		return
 	}

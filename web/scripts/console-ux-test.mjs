@@ -399,6 +399,22 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await mobile.getByRole('button', { name: 'admin, Account menu' }).click();
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
   await mobile.waitForURL('**/login');
+  const updateAccess = await makePage({ width: 390, height: 760 });
+  let versionResponse = { current_commit: '123abcd', latest_commit: '123abcd', has_update: false, dashboard_update_enabled: false };
+  await updateAccess.route('**/api/system/version', route => route.fulfill({ json: versionResponse }));
+  const updateAccessDialog = updateAccess.getByRole('dialog', { name: 'Space LXD System Auto-Update' });
+  for (const expected of ['You are up to date.', 'Could not verify the installed version against GitHub.']) {
+    await updateAccess.goto(base);
+    assert.equal(await updateAccess.getByRole('button', { name: /Update Available/ }).count(), 0);
+    await updateAccess.getByRole('button', { name: 'admin, Account menu' }).click();
+    await updateAccess.getByRole('menuitem', { name: 'System Update' }).click();
+    await updateAccessDialog.getByText(expected, { exact: true }).waitFor();
+    await updateAccessDialog.getByText('sudo space-lxd update', { exact: true }).waitFor();
+    assert.equal(await updateAccessDialog.getByRole('button', { name: 'Update Now' }).isEnabled(), false);
+    versionResponse = { ...versionResponse, latest_commit: '' };
+  }
+  await updateAccess.close();
+
   const update = await makePage({ width: 1440, height: 900 });
   await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0', current_commit: '123abcd' } }));
   let statusChecks = 0;

@@ -1895,23 +1895,26 @@ func (s *Server) handleSystemVersion(w http.ResponseWriter, r *http.Request) {
 	s.versionMu.Lock()
 	defer s.versionMu.Unlock()
 
-	// Cache GitHub API check for 60s so multiple dashboard tabs don't hammer it.
-	if s.versionInfo != nil && time.Since(s.versionAt) < 60*time.Second {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(s.versionInfo)
-		return
+	repoPath := s.getRepoPath()
+	// Cache GitHub API checks across dashboard tabs.
+	if s.versionInfo == nil || time.Since(s.versionAt) >= 60*time.Second {
+		info, err := updater.CheckForUpdates(repoPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.versionInfo = info
+		s.versionAt = time.Now()
 	}
-
-	info, err := updater.CheckForUpdates(s.getRepoPath())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.versionInfo = info
-	s.versionAt = time.Now()
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(info)
+	_ = json.NewEncoder(w).Encode(struct {
+		*updater.VersionInfo
+		DashboardUpdateEnabled bool `json:"dashboard_update_enabled"`
+	}{
+		VersionInfo:            s.versionInfo,
+		DashboardUpdateEnabled: !fileExists(filepath.Join(repoPath, ".space-lxd-managed")) || managedDashboardUpdatesEnabled(),
+	})
 }
 
 func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {

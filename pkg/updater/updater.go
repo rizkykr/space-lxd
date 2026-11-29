@@ -51,10 +51,13 @@ func CheckForUpdates(repoPath string) (*VersionInfo, error) {
 	req.Header.Set("User-Agent", "Space-LXD-Updater")
 
 	resp, err := client.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return &VersionInfo{CurrentCommit: currentCommit, HasUpdate: false}, nil
+	if err != nil {
+		return &VersionInfo{CurrentCommit: currentCommit}, nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &VersionInfo{CurrentCommit: currentCommit}, nil
+	}
 
 	var ghResp GitHubCommitResponse
 	if err := json.NewDecoder(resp.Body).Decode(&ghResp); err != nil {
