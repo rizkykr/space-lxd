@@ -317,38 +317,38 @@ export function LXDDetailPage() {
       </EntityBackLink>
       <div className="refine-entity-header">
         <div className="entity-title-row">
-          <div className="entity-rename">
+          <div className="entity-rename flex-wrap">
             <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
-            <EntityMenu label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
-              <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
-                {[
-                  ['overview', t('detail.tabOverview'), Activity],
-                  ['details', t('console.instanceFacts'), Info],
-                  ['config', t('detail.tabConfig'), Sliders],
-                  ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
-                  ['terminal', t('detail.tabTerminal'), Terminal],
-                ].map(([key, label, Icon]) => (
-                  <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              {(isRunning ? [
-                ['stop', t('detail.stop'), Square],
-                ['restart', t('detail.restart'), RotateCcw],
-                ['pause', t('detail.freeze'), Square],
-              ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
-                .map(([action, label, Icon]) => (
-                  <DropdownMenuItem key={action} disabled={Boolean(loadingAction)} onSelect={() => handleAction(action)}>
-                    <Icon aria-hidden="true" />{label}
-                  </DropdownMenuItem>
-                ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
-                <Trash2 aria-hidden="true" />{t('detail.delete')}
-              </DropdownMenuItem>
-            </EntityMenu>
+            <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
           </div>
-          <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
+          <EntityMenu label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
+            <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
+              {[
+                ['overview', t('detail.tabOverview'), Activity],
+                ['details', t('console.instanceFacts'), Info],
+                ['config', t('detail.tabConfig'), Sliders],
+                ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
+                ['terminal', t('detail.tabTerminal'), Terminal],
+              ].map(([key, label, Icon]) => (
+                <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            {(isRunning ? [
+              ['stop', t('detail.stop'), Square],
+              ['restart', t('detail.restart'), RotateCcw],
+              ['pause', t('detail.freeze'), Square],
+            ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
+              .map(([action, label, Icon]) => (
+                <DropdownMenuItem key={action} disabled={Boolean(loadingAction)} onSelect={() => handleAction(action)}>
+                  <Icon aria-hidden="true" />{label}
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
+              <Trash2 aria-hidden="true" />{t('detail.delete')}
+            </DropdownMenuItem>
+          </EntityMenu>
         </div>
       </div>
 

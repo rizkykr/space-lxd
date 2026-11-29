@@ -407,8 +407,10 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 .entity-back-link span { min-width: 0; overflow-wrap: anywhere; }
 .entity-table-toolbar { display: grid; gap: .75rem; padding: .85rem; border-bottom: 1px solid hsl(var(--border)); }
 .refine-entity-header .console-page-title { font-size: var(--page-title-size, clamp(1.65rem, 3.2vw, 2.6rem)); }
-.entity-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .75rem; }
+.entity-title-row { display: flex; width: 100%; align-items: center; gap: .45rem .75rem; }
 .entity-title, .entity-rename { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 100%; }
+.entity-menu-trigger { margin-inline-start: auto; color: hsl(var(--muted-foreground)); }
+.console-table .workspace-workload-menu { text-align: end; }
 .entity-title > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 39rem) {
   .entity-title-row { --page-title-size: clamp(1.125rem, 5.45vw, 1.6rem); }

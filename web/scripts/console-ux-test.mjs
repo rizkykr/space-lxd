@@ -191,6 +191,8 @@ try {
     assert.equal(await rowActions.evaluate(el => el === document.activeElement), true);
     assert.equal(await page.locator('.workspace-workloads').evaluate(table => table.scrollWidth <= table.parentElement.clientWidth), true, 'node workload table');
     const nodeMenu = `Node actions for ${masterName}`;
+    assert.ok(await page.getByRole('button', { name: nodeMenu }).evaluate(button =>
+      button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
     assert.equal(await page.getByRole('heading', { name: 'Node details' }).count(), 0);
     await chooseEntitySection(page, nodeMenu, 'Node details');
     await page.getByRole('heading', { name: 'Node details' }).waitFor();
@@ -217,6 +219,8 @@ try {
     await backToNode.waitFor();
     assert.equal(await backToNode.getAttribute('href'), '/nodes/local-master');
     assert.equal(await page.getByRole('heading', { name: 'Instance details' }).count(), 0);
+    assert.ok(await page.getByRole('button', { name: 'Actions for db-stage' }).evaluate(button =>
+      button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
     await chooseEntitySection(page, 'Actions for db-stage', 'Instance details');
     await page.getByRole('heading', { name: 'Instance details' }).waitFor();
     await assertFits(page, 'instance details');

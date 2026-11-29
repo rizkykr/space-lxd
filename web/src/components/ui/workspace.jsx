@@ -12,8 +12,8 @@ export function EntityBackLink({ to, params, children }) {
 export function EntityMenu({ label, children, loading = false }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button type="button" variant="outline" size="icon" className="entity-edit" aria-label={label} aria-busy={loading}>
-        {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Ellipsis className="size-5" aria-hidden="true" />}
+      <Button type="button" variant="ghost" size="icon" className="entity-edit entity-menu-trigger" aria-label={label} aria-busy={loading}>
+        {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Ellipsis className="size-4" aria-hidden="true" />}
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">{children}</DropdownMenuContent>

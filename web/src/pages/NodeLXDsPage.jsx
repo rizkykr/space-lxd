@@ -6,11 +6,11 @@ import { useOutletContext } from '../utils/outletContext';
 import { Link, useParams, useNavigate } from '@tanstack/react-router';
 import { EntityBackLink, EntityMenu, FactPanel } from '../components/ui/workspace';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
+import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator } from '../components/ui/dropdown-menu';
 import { TerminalModal } from '../components/modals/TerminalModal';
 import { NodeHostTerminal } from '../components/terminal/NodeHostTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Plus, Layers, Ellipsis, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap } from 'lucide-react';
+import { Plus, Layers, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function NodeLXDsPage() {
@@ -234,7 +234,7 @@ export function NodeLXDsPage() {
                 </Button>
               </div>
             ) : (
-              <div className="entity-rename">
+              <div className="entity-rename w-full">
                 <h1 className="console-page-title entity-title">
                   <span className={`size-2.5 shrink-0 rounded-full ${targetNode?.status === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-muted-foreground'}`}></span>
                   <span>{targetNode?.name || nodeId}</span>
@@ -358,28 +358,21 @@ export function NodeLXDsPage() {
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ipv4 || '—'}</td>
                             <td className="workspace-workload-extra font-mono text-foreground">{item.ram_used_mb ? `${item.ram_used_mb} MB` : '—'}</td>
                             <td className="workspace-workload-menu">
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" className="entity-edit" aria-label={t('console.instanceActions', { name: item.name })}>
-                                    <Ellipsis aria-hidden="true" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {isRunning && (
-                                    <DropdownMenuItem onSelect={() => setActiveTerminalTarget(item)}>
-                                      <Terminal aria-hidden="true" />{t('node.terminalShell')}
-                                    </DropdownMenuItem>
-                                  )}
-                                  <DropdownMenuItem disabled={isItemLoading} onSelect={() => handleLXDAction(isRunning ? 'stop' : 'start', item.name)}>
-                                    {isRunning ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
-                                    {t(isRunning ? 'common.stop' : 'common.start')}
+                              <EntityMenu label={t('console.instanceActions', { name: item.name })}>
+                                {isRunning && (
+                                  <DropdownMenuItem onSelect={() => setActiveTerminalTarget(item)}>
+                                    <Terminal aria-hidden="true" />{t('node.terminalShell')}
                                   </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem data-destructive disabled={isItemLoading} onSelect={() => promptDeleteLXD(item.name)}>
-                                    <Trash2 aria-hidden="true" />{t('common.delete')}
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                                )}
+                                <DropdownMenuItem disabled={isItemLoading} onSelect={() => handleLXDAction(isRunning ? 'stop' : 'start', item.name)}>
+                                  {isRunning ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+                                  {t(isRunning ? 'common.stop' : 'common.start')}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem data-destructive disabled={isItemLoading} onSelect={() => promptDeleteLXD(item.name)}>
+                                  <Trash2 aria-hidden="true" />{t('common.delete')}
+                                </DropdownMenuItem>
+                              </EntityMenu>
                             </td>
                           </tr>
                         );
