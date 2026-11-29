@@ -371,6 +371,10 @@ func (c *Client) ListInstances() ([]LXD, error) {
 
 	instances := make([]LXD, 0, len(apiResp.Metadata))
 	sampledAt := time.Now().UnixMilli()
+	bootTime := sync.OnceValue(procBootTime)
+	runtimeStart := func(pid int64) time.Time {
+		return procInstanceStart("/proc", pid, procClockTicks(), bootTime())
+	}
 	for _, item := range apiResp.Metadata {
 		ipv4 := "-"
 		ramUsed := int64(0)
@@ -434,13 +438,13 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		memorySwap := item.Config["limits.memory.swap"] != "false"
 		diskGB, _ := strconv.Atoi(item.Config["user.space_lxd.disk_gb"])
 
-		var lastStartedAt string
-		if started, err := time.Parse(time.RFC3339Nano, item.LastUsedAt); err == nil && !started.IsZero() {
-			lastStartedAt = started.UTC().Format(time.RFC3339Nano)
+		var pid int64
+		if telemetry != nil && (strings.EqualFold(item.Status, "running") || strings.EqualFold(item.Status, "frozen")) {
+			pid = telemetry.PID
 		}
 
 		instances = append(instances, LXD{
-			LastStartedAt:  lastStartedAt,
+			LastStartedAt:  instanceLastStartedAt(item.LastUsedAt, pid, sampledAt, runtimeStart),
 			Telemetry:      telemetry,
 			Name:           item.Name,
 			Type:           instType,

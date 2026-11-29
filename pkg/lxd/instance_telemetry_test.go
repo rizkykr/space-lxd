@@ -20,7 +20,7 @@ func TestListInstanceTelemetry(t *testing.T) {
 			body := "{}"
 			if r.URL.Path == "/1.0/instances" {
 				body = `{"metadata":[
-					{"name":"running","status":"Running","last_used_at":"2026-11-29T09:30:00+07:00","state":{"pid":42,"cpu":{"usage":2400000000},"network":{
+					{"name":"running","status":"Running","last_used_at":"2025-01-15T09:30:00+07:00","state":{"pid":42,"cpu":{"usage":2400000000},"network":{
 						"eth0":{"counters":{"bytes_received":2000,"bytes_sent":0}},
 						"eth1":{"counters":{"bytes_received":3000,"bytes_sent":1000}},
 						"lo":{"counters":{"bytes_received":100,"bytes_sent":100}},
@@ -36,7 +36,7 @@ func TestListInstanceTelemetry(t *testing.T) {
 	if err != nil || len(instances) != 3 {
 		t.Fatalf("ListInstances: %v, %v", instances, err)
 	}
-	if instances[0].LastStartedAt != "2026-11-29T02:30:00Z" || instances[1].LastStartedAt != "" || instances[2].LastStartedAt != "" {
+	if instances[0].LastStartedAt != "2025-01-15T02:30:00Z" || instances[1].LastStartedAt != "" || instances[2].LastStartedAt != "" {
 		t.Fatal("expected only valid last-start timestamps")
 	}
 	got := instances[0].Telemetry
