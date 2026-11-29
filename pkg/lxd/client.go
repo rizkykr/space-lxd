@@ -37,6 +37,7 @@ type LXD struct {
 	OSArchitecture    string             `json:"os_architecture"`
 	Timezone          string             `json:"timezone"`
 	CreatedAt         string             `json:"created_at"`
+	LastStartedAt     string             `json:"last_started_at,omitempty"`
 	TemplatePreset    string             `json:"template_preset"`
 	StoragePool       string             `json:"storage_pool"`
 	Network           string             `json:"network"`
@@ -338,11 +339,12 @@ func (c *Client) ListInstances() ([]LXD, error) {
 	var apiResp struct {
 		StatusCode int `json:"status_code"`
 		Metadata   []struct {
-			Name   string            `json:"name"`
-			Type   string            `json:"type"`
-			Status string            `json:"status"`
-			Config map[string]string `json:"config"`
-			State  *struct {
+			Name       string            `json:"name"`
+			Type       string            `json:"type"`
+			Status     string            `json:"status"`
+			Config     map[string]string `json:"config"`
+			LastUsedAt string            `json:"last_used_at"`
+			State      *struct {
 				PID int64 `json:"pid"`
 				CPU struct {
 					Usage *int64 `json:"usage"`
@@ -432,7 +434,13 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		memorySwap := item.Config["limits.memory.swap"] != "false"
 		diskGB, _ := strconv.Atoi(item.Config["user.space_lxd.disk_gb"])
 
+		var lastStartedAt string
+		if started, err := time.Parse(time.RFC3339Nano, item.LastUsedAt); err == nil && !started.IsZero() {
+			lastStartedAt = started.UTC().Format(time.RFC3339Nano)
+		}
+
 		instances = append(instances, LXD{
+			LastStartedAt:  lastStartedAt,
 			Telemetry:      telemetry,
 			Name:           item.Name,
 			Type:           instType,

@@ -305,6 +305,8 @@ export const en = {
   'detail.resume': 'Unfreeze / Resume',
   'detail.start': 'Start',
   'detail.delete': 'Delete',
+  'detail.instanceUptime': 'Uptime',
+  'detail.lastStarted': 'Last started',
   'detail.tabOverview': 'Overview & Telemetry',
   'detail.tabConfig': 'Configuration & Limits',
   'detail.snapshotsLabel': 'Snapshots',

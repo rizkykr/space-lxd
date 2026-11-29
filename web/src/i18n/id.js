@@ -305,6 +305,8 @@ export const id = {
   'detail.resume': 'Lepas Beku / Resume',
   'detail.start': 'Start',
   'detail.delete': 'Hapus',
+  'detail.instanceUptime': 'Waktu aktif',
+  'detail.lastStarted': 'Terakhir dinyalakan',
   'detail.tabOverview': 'Overview & Telemetri',
   'detail.tabConfig': 'Konfigurasi & Limit',
   'detail.snapshotsLabel': 'Snapshot',

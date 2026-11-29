@@ -28,3 +28,19 @@ export function formatByteRate(value, locale) {
   }
   return `${value.toLocaleString(locale, { maximumFractionDigits: unit ? 2 : 0 })} ${byteUnits[unit]}`;
 }
+
+export function formatInstanceUptime(startedAt, sampledAt, locale) {
+  const start = Date.parse(startedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(sampledAt) || sampledAt < start) return null;
+  let seconds = Math.floor((sampledAt - start) / 1000);
+  const parts = [];
+  for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]]) {
+    const amount = Math.floor(seconds / size);
+    seconds %= size;
+    if (amount || (unit === 'second' && parts.length === 0)) {
+      parts.push(new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' }).format(amount));
+    }
+    if (parts.length === 2) break;
+  }
+  return parts.join(' ');
+}

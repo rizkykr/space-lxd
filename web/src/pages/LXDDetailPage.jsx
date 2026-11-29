@@ -7,7 +7,7 @@ import { useParams, useNavigate } from '@tanstack/react-router';
 import { EntityBackLink, EntityMenu, FactPanel, SectionTabs, SectionTabPanel } from '../components/ui/workspace';
 import { DropdownMenuItem } from '../components/ui/dropdown-menu';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../components/ui/primitives';
-import { formatByteRate, instanceRates } from '../utils/instanceTelemetry';
+import { formatByteRate, formatInstanceUptime, instanceRates } from '../utils/instanceTelemetry';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
 import { EmbeddedTerminal } from '../components/terminal/EmbeddedTerminal';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
@@ -40,6 +40,10 @@ export function LXDDetailPage() {
 
   const instanceKey = `${nodeId}/${lxdName}`;
   const sample = lxdItem?.telemetry;
+  const lastStartedAt = lxdItem?.last_started_at;
+  const uptime = isRunning && connected && targetNode?.status === 'online'
+    ? formatInstanceUptime(lastStartedAt, sample?.sampled_at_ms, lang)
+    : null;
   const baseline = lxdItem?.previous_telemetry;
   const memorySampleAt = sample?.sampled_at_ms ?? clusterSampleAt;
   const memoryMB = lxdItem?.ram_used_mb;
@@ -334,11 +338,11 @@ export function LXDDetailPage() {
                 ['restart', t('detail.restart'), RotateCcw],
               ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
                 .map(([action, label, Icon]) => (
-                  <Button type="button" variant="outline" size="sm" className="instance-action-button" aria-label={label} key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
+                  <Button type="button" variant="ghost" size="sm" className="instance-action-button" aria-label={label} key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
                     {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}<span className="instance-action-label">{label}</span>
                   </Button>
                 ))}
-              <Button type="button" size="sm" className="instance-action-button" aria-label={t('console.terminalAction')} onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
+              <Button type="button" variant="ghost" size="sm" className="instance-action-button instance-terminal-action" aria-label={t('console.terminalAction')} onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
                 <Terminal className="size-4" aria-hidden="true" /><span className="instance-action-label">{t('console.terminalAction')}</span>
               </Button>
               <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
@@ -383,6 +387,8 @@ export function LXDDetailPage() {
               </Card>
               <div className="entity-summary-grid">
                 <FactPanel title={t('console.instanceFacts')} facts={[
+                  [t('detail.instanceUptime'), uptime],
+                  [t('detail.lastStarted'), lastStartedAt && <time dateTime={lastStartedAt}>{new Date(lastStartedAt).toLocaleString(lang)}</time>],
                   [t('console.host'), targetNode?.name || nodeId],
                   [t('detail.ipv4'), lxdItem.ipv4 || '—'],
                   [t('detail.ramLimit'), lxdItem.ram_limit_mb ? `${lxdItem.ram_limit_mb} MB` : '—'],

@@ -206,6 +206,8 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await desktop.goto(base + '/lxds/local-master/web-prod');
   await desktop.getByText('128 MB', { exact: true }).waitFor();
   const instanceActions = desktop.getByRole('group', { name: 'Actions', exact: true });
+  const uptime = desktop.locator('dl > div').filter({ has: desktop.getByText('Uptime', { exact: true }) }).locator('dd');
+
   for (const name of ['Stop', 'Restart', 'Terminal']) {
     await instanceActions.getByRole('button', { name, exact: true }).waitFor();
   }
@@ -219,11 +221,13 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await instanceActions.getByRole('button', { name: 'Terminal', exact: true }).click();
   const updated = structuredClone(sample);
   updated[0].instances[0].ram_used_mb = 256;
+  updated[0].instances[0].last_started_at = new Date(1000).toISOString();
   updated[0].instances[0].telemetry = { sampled_at_ms: 3000, pid: 42, cpu_usage_ns: 1e9, rx_bytes: 4e6, tx_bytes: 1.5e6 };
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
   const telemetry = desktop.getByRole('img', { name: 'Instance memory' });
   await telemetry.waitFor();
   await desktop.getByText('256 MB', { exact: true }).waitFor();
+  await uptime.filter({ hasText: /^2 sec$/ }).waitFor();
   assert.ok(await telemetry.locator('path[fill="none"]').getAttribute('d'));
   for (const value of ['50%', '2 MB/s', '750 KB/s']) await desktop.getByText(value, { exact: true }).waitFor();
   for (const name of ['Instance CPU', 'Network received (RX)', 'Network sent (TX)']) {
@@ -232,10 +236,15 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   assert.equal(formatByteRate(1.5e9, 'en'), '1.5 GB/s');
   assert.equal(instanceRates({ sampled_at_ms: 1000 }, { sampled_at_ms: 12000 }), null);
   assert.equal(instanceRates({ sampled_at_ms: 1000, pid: 42 }, { sampled_at_ms: 2000, pid: 43 }), null);
+  updated[0].instances[0].last_started_at = new Date(5000).toISOString();
+  updated[0].instances[0].telemetry = { sampled_at_ms: 5500, pid: 71 };
+  dashboardSockets.get(desktop).send(JSON.stringify(updated));
+  await uptime.filter({ hasText: /^0 sec$/ }).waitFor();
   updated[0].instances[0].status = 'Stopped';
   dashboardSockets.get(desktop).send(JSON.stringify(updated));
   await telemetry.waitFor({ state: 'hidden' });
   await desktop.getByText('Live memory telemetry is unavailable.').waitFor();
+  await uptime.filter({ hasText: /^—$/ }).waitFor();
   await instanceActions.getByRole('button', { name: 'Start', exact: true }).waitFor();
   updated[0].instances[0].status = 'Frozen';
   dashboardSockets.get(desktop).send(JSON.stringify(updated));

@@ -418,6 +418,9 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 .instance-title-row > .entity-rename { flex: 1 1 8rem; }
 .instance-action-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; margin-inline-start: auto; max-width: 100%; }
 .instance-action-group .instance-action-button { min-height: 44px; min-width: 44px; }
+.instance-action-group .instance-terminal-action,
+.instance-action-group .instance-terminal-action:hover { color: hsl(var(--primary)); }
+.instance-action-group .instance-terminal-action[aria-pressed="true"] { background: hsl(var(--primary) / .12); }
 @media (max-width: 639px) {
   .instance-action-group .instance-action-button { padding-inline: .55rem; }
   .instance-action-label { display: none; }
