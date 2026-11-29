@@ -55,15 +55,15 @@ refresh_snap_path() {
 # The daemon must answer, not just the client binary: `apt install lxc` ships
 # the client only, and Ubuntu 22.04+ has no `lxd` deb package at all.
 lxd_daemon_running() {
-  command -v lxc >/dev/null 2>&1 && lxc storage list >/dev/null 2>&1
+  command -v lxc >/dev/null 2>&1 && timeout -k 1s 5s lxc storage list >/dev/null 2>&1
 }
 
 # On Ubuntu 22.04+ the LXD daemon ships as a snap (there is no `lxd` deb).
 install_lxd_snap() {
   command -v snap >/dev/null 2>&1 || return 1
   info "Installing LXD via snap..."
-  if ! snap install lxd && ! snap install lxd --classic; then
-    snap list lxd >/dev/null 2>&1 || return 1
+  if ! timeout -k 5s 15m snap install lxd; then
+    timeout -k 1s 10s snap list lxd >/dev/null 2>&1 || return 1
   fi
   refresh_snap_path
   success "LXD installed via snap!"
@@ -98,14 +98,13 @@ install_lxd() {
     # `lxd-installer` is the Ubuntu wrapper: it ships /usr/sbin/lxc shims so
     # the CLI also resolves for non-login shells (ssh, systemd services).
     if apt-get install -y lxd-installer; then
-      # The wrapper pulls the snap on demand; do it now so the wait below only
-      # has to cover daemon startup.
-      if command -v snap >/dev/null 2>&1; then
-        snap install lxd >/dev/null 2>&1 || true
+      if install_lxd_snap; then
+        return 0
       fi
-      refresh_snap_path
-      success "LXD installed via apt-get (lxd-installer)!"
-      return 0
+      if [ "$(systemd-detect-virt --container 2>/dev/null || true)" = "lxc" ]; then
+        warn "This is an LXC container. Check the host's nested-container configuration and Snap mount support. A VM is simpler for hosting LXD."
+      fi
+      error "The lxd-installer wrapper is installed, but the LXD snap is unavailable. Check: snap changes; journalctl -u snapd -b -n 60"
     fi
     # Debian / older Ubuntu still ship the daemon as a deb package.
     if apt-get install -y lxd lvm2; then
@@ -143,11 +142,13 @@ install_lxd() {
 # FIX 3: Wait for LXD daemon to be ready
 wait_lxd_ready() {
   command -v lxc >/dev/null 2>&1 || return 1
-  for _ in $(seq 1 60); do
-    if lxc storage list >/dev/null 2>&1; then
+  local deadline=$((SECONDS + 60)) remaining
+  while (( SECONDS < deadline )); do
+    remaining=$((deadline - SECONDS))
+    if timeout -k 1s "$((remaining < 5 ? remaining : 5))s" lxc storage list >/dev/null 2>&1; then
       return 0
     fi
-    sleep 1
+    if (( SECONDS < deadline )); then sleep 1; fi
   done
   return 1
 }
@@ -364,6 +365,7 @@ ensure_default_profile() { # $1 = 1 when the lxdbr0 bridge exists
 configure_lxd() {
   LXD_SOCKET="$(detect_lxd_socket)"
 
+  info "Waiting up to 60 seconds for the LXD daemon..."
   if ! wait_lxd_ready; then
     error "LXD did not respond within 60 seconds (socket: ${LXD_SOCKET}). Check journalctl -u snap.lxd.daemon or journalctl -u lxd."
   fi

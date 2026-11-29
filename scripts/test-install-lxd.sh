@@ -147,6 +147,26 @@ check "lxd-installer was installed" "$(grep -q 'apt-get install -y lxd-installer
 check "lxd snap was installed" "$(grep -q 'snap install lxd' "$LOG" && echo 0 || echo 1)"
 cleanup
 
+echo "== Scenario: Ubuntu LXC where Snap cannot mount SquashFS =="
+MOCK_SNAP_PRESENT=1 MOCK_LXD_INSTALLER=1
+setup
+cat > "${BIN}/snap" <<'EOF'
+#!/bin/bash
+echo "snap $*" >> "$MOCK_LOG"
+if [ "$1" = "install" ]; then
+  echo "cannot mount squashfs image" >&2
+fi
+exit 1
+EOF
+printf '#!/bin/sh\necho lxc\n' > "${BIN}/systemd-detect-virt"
+chmod +x "${BIN}/systemd-detect-virt"
+run_install_lxd
+check "installer fails after the missing snap" "$([ "$RC" -ne 0 ] && echo 0 || echo 1)"
+check "Snap's mount error is visible" "$(echo "$OUT" | grep -q 'cannot mount squashfs image' && echo 0 || echo 1)"
+check "LXC troubleshooting is shown" "$(echo "$OUT" | grep -q 'This is an LXC container' && echo 0 || echo 1)"
+check "wrapper is not reported as a working install" "$(echo "$OUT" | grep -q 'OK.*LXD installed' && echo 1 || echo 0)"
+cleanup
+
 echo "== Scenario: Debian (lxd deb package, no lxd-installer) =="
 MOCK_SNAP_PRESENT=0 MOCK_SNAPD=0 MOCK_LXD_DEB=1 MOCK_LXD_INSTALLER=0 MOCK_DNF=0 MOCK_NO_APT=0
 setup
