@@ -732,15 +732,14 @@ enable_dashboard_update() (
 main() {
   verbose=0
   updating=0
-  dashboard_updates=0
   dashboard_updates_only=0
   for option in "$@"; do
     case "$option" in
       --verbose) verbose=1 ;;
       --update) updating=1 ;;
-      --enable-dashboard-updates) dashboard_updates=1 ;;
+      --enable-dashboard-updates) ;;
       --enable-dashboard-updates-only) dashboard_updates_only=1 ;;
-      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--update] [--enable-dashboard-updates]\n       sudo bash install.sh --enable-dashboard-updates-only\n'; return ;;
+      --help|-h) printf 'Usage: sudo bash install.sh [--verbose] [--update]\n       sudo bash install.sh --enable-dashboard-updates-only\n'; return ;;
       *) error "Unknown option: $option. Run with --help." ;;
     esac
   done
@@ -778,11 +777,25 @@ main() {
     check_lxd
   fi
 
+  if [ ! -x /usr/bin/sudo ] || ! command -v visudo >/dev/null; then
+    if command -v apt-get >/dev/null; then
+      apt-get install -y sudo
+    elif command -v dnf >/dev/null; then
+      dnf install -y sudo
+    elif command -v yum >/dev/null; then
+      yum install -y sudo
+    elif command -v pacman >/dev/null; then
+      pacman -S --needed --noconfirm sudo
+    elif command -v zypper >/dev/null; then
+      zypper --non-interactive install sudo
+    else
+      error "Install sudo to enable CLI and web updates on this system."
+    fi
+  fi
+
   step 3 "Fetch and build the application"
   deploy_master
-  if [ "$dashboard_updates" -eq 1 ] || [ -f /etc/sudoers.d/space-lxd-update ]; then
-    enable_dashboard_update
-  fi
+  enable_dashboard_update
 }
 
 main "$@"

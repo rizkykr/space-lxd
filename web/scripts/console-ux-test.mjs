@@ -431,7 +431,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await updateAccess.getByRole('button', { name: 'admin, Account menu' }).click();
     await updateAccess.getByRole('menuitem', { name: 'System Update' }).click();
     await updateAccessDialog.getByText(expected, { exact: true }).waitFor();
-    await updateAccessDialog.getByText(/--enable-dashboard-updates-only/).waitFor();
+    await updateAccessDialog.getByText("sudo space-lxd update", { exact: true }).waitFor();
     assert.equal(await updateAccessDialog.getByRole('button', { name: 'Update Now' }).isEnabled(), false);
     versionResponse = { ...versionResponse, latest_commit: '' };
   }

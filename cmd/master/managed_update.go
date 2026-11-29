@@ -74,7 +74,7 @@ func managedDashboardUpdatesEnabled() bool {
 func (s *Server) handleManagedSystemUpdate(w http.ResponseWriter, r *http.Request) {
 	const unit = managedUpdateUnit
 	if !managedDashboardUpdatesEnabled() {
-		http.Error(w, "Dashboard updates have not been enabled. Run the installer with --enable-dashboard-updates or update with sudo space-lxd update -y.", http.StatusServiceUnavailable)
+		http.Error(w, "The host updater is unavailable. Run sudo space-lxd update on the master to install or restore it.", http.StatusServiceUnavailable)
 		return
 	}
 

@@ -82,7 +82,7 @@ export const en = {
   'header.checkingVersion': 'Checking for updates…',
   'header.versionUnavailable': 'Could not verify the installed version against GitHub.',
   'header.upToDate': 'You are up to date.',
-  'header.dashboardUpdateDisabled': 'Dashboard updates are disabled on this host. Run this once on the master to enable them, then reopen this dialog.',
+  'header.dashboardUpdateDisabled': 'Web updates are unavailable on this host. Update once from the master terminal, then reopen this dialog.',
   'header.updateLabel': 'Update',
   'header.updateAvailable': 'Update Available ({v})',
   'header.refresh': 'Refresh Cluster State',
