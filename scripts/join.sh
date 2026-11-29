@@ -501,6 +501,25 @@ for _s in /var/snap/lxd/common/lxd/unix.socket /var/lib/lxd/unix.socket /var/lib
   fi
 done
 
+# ── Step 3: Agent Binary Download ──────────────────────────────────────────────
+echo "${DIM}[5/6] Mendownload binary lxd-manager-agent dari Master...${R}"
+agent_binary=/usr/local/bin/lxd-manager-agent
+agent_stage="$(mktemp /usr/local/bin/.lxd-manager-agent.XXXXXX)"
+trap 'rm -f -- "$agent_stage"' EXIT
+if ! curl -fsSL "${MASTER_URL}/downloads/lxd-manager-agent" -o "$agent_stage" &&
+   ! curl -fsSL "${MASTER_URL}/download/agent" -o "$agent_stage"; then
+  echo "${RED}✗ Binary agent gagal diunduh dari master.${R}" >&2
+  exit 1
+fi
+chmod 0755 "$agent_stage"
+if ! agent_version="$(timeout 5s "$agent_stage" --version)" ||
+   [[ ! "$agent_version" =~ ^space-lxd-agent\ ([a-f0-9]{40}|development)$ ]]; then
+  echo "${RED}✗ Binary agent dari master tidak bisa dijalankan atau belum mendukung pelaporan versi. Periksa versi dan arsitektur master serta worker.${R}" >&2
+  exit 1
+fi
+mv -T -- "$agent_stage" "$agent_binary"
+echo "  Agent version: $agent_version"
+
 cat > /etc/lxd-manager/agent.env << EOF
 MASTER_URL="${AGENT_MASTER_URLS}"
 NODE_ID="${NODE_ID}"
@@ -512,20 +531,6 @@ SPACE_HOME="${SPACE_HOME}"
 EOF
 
 chmod 600 /etc/lxd-manager/agent.env
-
-# ── Step 3: Agent Binary Download ──────────────────────────────────────────────
-echo "${DIM}[5/6] Mendownload binary lxd-manager-agent dari Master...${R}"
-curl -sSL -f "${MASTER_URL}/downloads/lxd-manager-agent" -o /usr/local/bin/lxd-manager-agent 2>/dev/null || \
-curl -sSL -f "${MASTER_URL}/download/agent" -o /usr/local/bin/lxd-manager-agent 2>/dev/null || {
-  echo "${YLW}⚠ Binary tidak ditemukan di master downloads. Menggunakan binary lokal jika ada...${R}"
-  if [[ -f "./lxd-manager-agent" ]]; then
-    cp ./lxd-manager-agent /usr/local/bin/lxd-manager-agent
-  elif [[ -f "./bin/lxd-manager-agent" ]]; then
-    cp ./bin/lxd-manager-agent /usr/local/bin/lxd-manager-agent
-  fi
-}
-
-chmod +x /usr/local/bin/lxd-manager-agent
 
 # ── Step 4: Systemd Service Installation & Auto-Start ──────────────────────────
 echo "${DIM}[6/6] Memasang & mengaktifkan Systemd Auto-Recovery Service...${R}"
@@ -551,8 +556,24 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-if ! systemctl enable --now lxd-manager-agent || ! systemctl is-active --quiet lxd-manager-agent; then
+if ! systemctl enable lxd-manager-agent ||
+   ! systemctl restart lxd-manager-agent ||
+   ! systemctl is-active --quiet lxd-manager-agent; then
   echo "${RED}✗ Service lxd-manager-agent gagal aktif. Periksa: journalctl -u lxd-manager-agent${R}" >&2
+  exit 1
+fi
+
+agent_started=false
+for _ in {1..10}; do
+  agent_pid="$(systemctl show --property=MainPID --value lxd-manager-agent)"
+  if [[ "$agent_pid" =~ ^[1-9][0-9]*$ ]] && [[ "/proc/$agent_pid/exe" -ef "$agent_binary" ]]; then
+    agent_started=true
+    break
+  fi
+  sleep .2
+done
+if [[ "$agent_started" != true ]]; then
+  echo "${RED}✗ Service belum menjalankan binary agent yang baru dipasang.${R}" >&2
   exit 1
 fi
 
