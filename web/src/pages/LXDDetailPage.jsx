@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { nodeActionQuery } from '../utils/queries';
 import { DataError, PageSkeleton, FormSkeleton, SkeletonRows, Skeleton } from '../components/ui/loading';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { useOutletContext } from '../utils/outletContext';
 import { useParams, useNavigate } from '@tanstack/react-router';
-import { EntityBackLink, EntityMenu, FactPanel } from '../components/ui/workspace';
-import { DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator } from '../components/ui/dropdown-menu';
+import { EntityBackLink, EntityMenu, FactPanel, SectionTabs, SectionTabPanel } from '../components/ui/workspace';
+import { DropdownMenuItem } from '../components/ui/dropdown-menu';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../components/ui/primitives';
 import { formatByteRate, instanceRates } from '../utils/instanceTelemetry';
 import { SVGSparklineChart } from '../utils/SVGSparklineChart';
@@ -20,6 +20,7 @@ export function LXDDetailPage() {
   const { nodes, clusterPending, clusterError, retryCluster, clusterSampleAt, connected, addToast } = useOutletContext();
   const { t, lang } = useI18n();
 
+  const tabsId = useId();
   const [activeTab, setActiveTab] = useState('overview');
   const [terminalOpened, setTerminalOpened] = useState(false);
   const instanceMenu = useRef(null);
@@ -303,6 +304,7 @@ export function LXDDetailPage() {
 
   if (clusterPending) return <PageSkeleton kind="instance" />;
   if (clusterError) return <DataError retry={retryCluster} />;
+  if (targetNode?.inventory_pending && !lxdItem) return <PageSkeleton kind="instance" />;
   if (targetNode && (!Array.isArray(targetNode.instances) || targetNode.status === 'offline') && !lxdItem) return <DataError retry={retryCluster} />;
 
   if (!lxdItem) {
@@ -316,50 +318,49 @@ export function LXDDetailPage() {
 
   return (
     <div className="console-page">
-      <EntityBackLink to="/nodes/$nodeId" params={{ nodeId }}>
-        {t('console.backToNode', { name: targetNode?.name || nodeId })}
-      </EntityBackLink>
-      <div className="refine-entity-header">
-        <div className="entity-title-row">
-          <div className="entity-rename flex-wrap">
-            <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
-            <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
+      <div className="entity-page-heading">
+        <EntityBackLink to="/nodes/$nodeId" params={{ nodeId }}>
+          {t('console.backToNode', { name: targetNode?.name || nodeId })}
+        </EntityBackLink>
+        <div className="refine-entity-header">
+          <div className="entity-title-row">
+            <div className="entity-rename flex-wrap">
+              <h1 className="console-page-title entity-title"><span>{lxdName}</span></h1>
+              <Badge variant={isRunning ? 'success' : isFrozen ? 'warning' : 'secondary'}>{lxdItem.status}</Badge>
+            </div>
+            <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
+              <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
+                <Trash2 aria-hidden="true" />{t('detail.delete')}
+              </DropdownMenuItem>
+            </EntityMenu>
           </div>
-          <EntityMenu onOpen={button => { instanceMenu.current = button; }} label={t('console.instanceActions', { name: lxdName })} loading={Boolean(loadingAction)}>
-            <DropdownMenuRadioGroup value={activeTab} onValueChange={selectSection}>
-              {[
-                ['overview', t('detail.tabOverview'), Activity],
-                ['details', t('console.instanceFacts'), Info],
-                ['config', t('detail.tabConfig'), Sliders],
-                ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
-              ].map(([key, label, Icon]) => (
-                <DropdownMenuRadioItem key={key} value={key}><Icon aria-hidden="true" />{label}</DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem data-destructive disabled={Boolean(loadingAction)} onSelect={promptDeleteLXD}>
-              <Trash2 aria-hidden="true" />{t('detail.delete')}
-            </DropdownMenuItem>
-          </EntityMenu>
-        </div>
-        <div role="group" aria-label={t('console.actions')} className="flex w-full flex-wrap items-center gap-2">
-            {(isRunning ? [
-              ['stop', t('detail.stop'), Square],
-              ['restart', t('detail.restart'), RotateCcw],
-            ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
-              .map(([action, label, Icon]) => (
-                <Button type="button" variant="outline" size="sm" className="min-h-11" key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
-                  {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}{label}
-                </Button>
-              ))}
-          <Button type="button" size="sm" className="min-h-11" onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
-            <Terminal className="size-4" aria-hidden="true" />{t('console.terminalAction')}
-          </Button>
+          <SectionTabs id={tabsId} label={t('console.instanceFacts')} value={activeTab} onChange={selectSection} sections={[
+            ['overview', t('detail.tabOverview'), Activity],
+            ['details', t('console.instanceFacts'), Info],
+            ['config', t('detail.tabConfig'), Sliders],
+            ['snapshots', snapshotQuery.data ? t('detail.tabSnapshots', { n: snapshots.length }) : t('detail.snapshotsLabel'), Camera],
+            ['terminal', t('console.terminalAction'), Terminal],
+          ]} />
+          <div role="group" aria-label={t('console.actions')} className="flex w-full flex-wrap items-center gap-2">
+              {(isRunning ? [
+                ['stop', t('detail.stop'), Square],
+                ['restart', t('detail.restart'), RotateCcw],
+              ] : [[isFrozen ? 'resume' : 'start', t(isFrozen ? 'detail.resume' : 'detail.start'), Play]])
+                .map(([action, label, Icon]) => (
+                  <Button type="button" variant="outline" size="sm" className="min-h-11" key={action} disabled={Boolean(loadingAction)} onClick={() => handleAction(action)}>
+                    {loadingAction === action ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}{label}
+                  </Button>
+                ))}
+            <Button type="button" size="sm" className="min-h-11" onClick={() => selectSection(activeTab === 'terminal' ? 'overview' : 'terminal')} aria-pressed={activeTab === 'terminal'}>
+              <Terminal className="size-4" aria-hidden="true" />{t('console.terminalAction')}
+            </Button>
+          </div>
         </div>
       </div>
 
       <section className="workspace-content">
           {/* Tab 1: Overview */}
+        <SectionTabPanel id={tabsId} section="overview" active={activeTab === 'overview'}>
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <Card className="workspace-panel">
@@ -383,8 +384,10 @@ export function LXDDetailPage() {
               </Card>
             </div>
           )}
+        </SectionTabPanel>
 
           {/* Tab 2: Configuration */}
+        <SectionTabPanel id={tabsId} section="config" active={activeTab === 'config'}>
           {activeTab === 'config' && (
             <Card className="workspace-panel">
               <h3 className="text-sm font-bold text-foreground">{t('detail.updateConfig')}</h3>
@@ -430,8 +433,11 @@ export function LXDDetailPage() {
               </form>
             </Card>
           )}
+        </SectionTabPanel>
+
 
           {/* Tab 3: Automated Snapshots Schedule & Easy Restore */}
+        <SectionTabPanel id={tabsId} section="snapshots" active={activeTab === 'snapshots'}>
           {activeTab === 'snapshots' && (snapshotQuery.isPending ? (
             <div className="workspace-stack">
               <Card className="workspace-panel"><Skeleton className="h-6 w-1/2" /><SkeletonRows /></Card>
@@ -567,9 +573,11 @@ export function LXDDetailPage() {
               </Card>
             </div>
           ))}
+        </SectionTabPanel>
 
           {/* Tab 4: Terminal Shell Console (Persisted in DOM for continuous PTY session) */}
-          <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>
+        <SectionTabPanel id={tabsId} section="terminal" active={activeTab === 'terminal'}>
+          <div>
             <Card className="workspace-terminal overflow-hidden flex flex-col border-border">
               <header className="refine-terminal-header">
                 <Terminal aria-hidden="true" />
@@ -578,8 +586,10 @@ export function LXDDetailPage() {
               {terminalOpened && <EmbeddedTerminal key={`${nodeId}/${lxdName}`} name={lxdName} nodeId={nodeId} />}
             </Card>
           </div>
+        </SectionTabPanel>
 
-        {activeTab === 'details' && <div className="workspace-layout">
+        <SectionTabPanel id={tabsId} section="details" active={activeTab === 'details'}>
+          {activeTab === 'details' && <div className="workspace-layout">
               {/* Creation Specs & OS Environment Metadata Card */}
               <Card className="p-5 space-y-4">
                 <div className="border-b border-border pb-3">
@@ -651,6 +661,8 @@ export function LXDDetailPage() {
             [t('detail.autostart'), configForm.autostart ? t('common.enabled') : t('common.disabled')],
           ]} />
         </div>}
+        </SectionTabPanel>
+
       </section>
 
       {/* Confirmation Modal */}

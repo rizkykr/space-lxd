@@ -64,9 +64,8 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
   return page;
 }
 
-async function chooseEntitySection(page, menu, section) {
-  await page.getByRole('button', { name: menu, exact: true }).click();
-  await page.getByRole('menuitemradio', { name: section, exact: typeof section === 'string' }).click();
+async function chooseEntitySection(page, section) {
+  await page.getByRole('tab', { name: section, exact: typeof section === 'string' }).click();
 }
 
 try {
@@ -300,12 +299,12 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     assert.ok(await page.getByRole('button', { name: nodeMenu }).evaluate(button =>
       button.closest('.refine-entity-header').getBoundingClientRect().right - button.getBoundingClientRect().right < 32));
     assert.equal(await page.getByRole('heading', { name: 'Node details' }).count(), 0);
-    await chooseEntitySection(page, nodeMenu, 'Node details');
+    await chooseEntitySection(page, 'Node details');
     await page.getByRole('heading', { name: 'Node details' }).waitFor();
-    await chooseEntitySection(page, nodeMenu, 'Network');
+    await chooseEntitySection(page, 'Network');
     await page.getByRole('textbox', { name: 'Custom Public Domain / Endpoint IP' }).waitFor();
     await assertFits(page, 'node network');
-    await chooseEntitySection(page, nodeMenu, 'Hardware & Benchmark');
+    await chooseEntitySection(page, 'Hardware & Benchmark');
     await page.getByRole('heading', { name: 'Hardware Specifications' }).waitFor();
     await assertFits(page, 'node hardware');
     let benchmarkRuns = 0;
@@ -326,12 +325,23 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.getByText('DNS lookup failed.', { exact: true }).waitFor();
     await page.getByText('145', { exact: true }).waitFor();
     await assertFits(page, 'benchmark results');
-    await chooseEntitySection(page, nodeMenu, 'Host Terminal');
+    await chooseEntitySection(page, 'Host Terminal');
     await page.getByRole('heading', { name: 'Host Terminal' }).waitFor();
     await assertFits(page, 'host terminal');
 
     await page.goto(base + '/nodes/worker-1');
     await page.getByRole('heading', { name: 'Boreal' }).waitFor();
+    await page.getByText(/No LXD containers on this node yet\./).waitFor();
+    assert.equal(await page.getByRole('tabpanel').getByRole('alert').count(), 0);
+    const tabs = page.getByRole('tablist');
+    const containersTab = tabs.getByRole('tab', { name: 'LXD Containers (0)' });
+    await containersTab.focus();
+    await page.keyboard.press('End');
+    assert.equal(await containersTab.getAttribute('aria-selected'), 'true');
+    await page.keyboard.press('Enter');
+    await page.getByRole('tabpanel', { name: 'Host Terminal' }).waitFor();
+    await containersTab.click();
+
     await page.getByRole('button', { name: 'Create LXD Container' }).click();
     const form = page.getByRole('dialog', { name: 'Create LXD Container Wizard' });
     await form.getByRole('button', { name: 'Select node Boreal', pressed: true }).waitFor();
@@ -357,13 +367,13 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.keyboard.press('Escape');
     await confirm.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for db-stage');
-    await chooseEntitySection(page, 'Actions for db-stage', 'Instance details');
+    await chooseEntitySection(page, 'Instance details');
     await page.getByRole('heading', { name: 'Instance details' }).waitFor();
     await assertFits(page, 'instance details');
-    await chooseEntitySection(page, 'Actions for db-stage', 'Configuration & Limits');
+    await chooseEntitySection(page, 'Configuration & Limits');
     await page.locator('#config-ram').waitFor();
     await assertFits(page, 'instance settings');
-    await chooseEntitySection(page, 'Actions for db-stage', /^Snapshots/);
+    await chooseEntitySection(page, /^Snapshots/);
     await page.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
     await assertFits(page, 'instance snapshots');
 
@@ -399,6 +409,18 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await mobile.getByRole('button', { name: 'admin, Account menu' }).click();
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
   await mobile.waitForURL('**/login');
+  const initialInventory = structuredClone(sample);
+  initialInventory[1].instances = null;
+  initialInventory[1].inventory_pending = true;
+  const joining = await makePage({ width: 320, height: 760 }, { firstSnapshot: initialInventory });
+  await joining.goto(base + '/nodes/worker-1');
+  await joining.getByRole('tabpanel').locator('[data-loading-skeleton]').waitFor();
+  dashboardSockets.get(joining).send(JSON.stringify(sample));
+  await joining.getByText(/No LXD containers on this node yet\./).waitFor();
+  assert.ok(await joining.getByRole('tablist').evaluate(el => el.scrollWidth > el.clientWidth));
+  assert.ok(await joining.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await joining.close();
+
   const updateAccess = await makePage({ width: 390, height: 760 });
   let versionResponse = { current_commit: '123abcd', latest_commit: '123abcd', has_update: false, dashboard_update_enabled: false };
   await updateAccess.route('**/api/system/version', route => route.fulfill({ json: versionResponse }));
@@ -479,7 +501,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     socket.send(Buffer.concat([unicode.subarray(1), Buffer.from('\r\nuser$ next-command\r\n')]));
   });
   await terminalPage.goto(base + '/nodes/local-master');
-  await chooseEntitySection(terminalPage, `Node actions for ${masterName}`, 'Host Terminal');
+  await chooseEntitySection(terminalPage, 'Host Terminal');
   await terminalPage.waitForFunction(expected => {
     const rows = document.querySelector('.xterm-rows');
     return rows?.textContent.includes(expected) && rows.textContent.includes('Unicode ✓') && rows.textContent.includes('user$ next-command');
@@ -532,13 +554,13 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   (await snapshotSocket.promise).send(JSON.stringify(sample));
   await delayed.getByRole('heading', { name: 'web-prod' }).waitFor();
   assert.equal(fallbackRequests, 0);
-  await chooseEntitySection(delayed, 'Actions for web-prod', 'Snapshots');
+  await chooseEntitySection(delayed, 'Snapshots');
   await delayed.locator('main [data-loading-skeleton]').first().waitFor();
   sendSnapshots.resolve();
   await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
   assert.equal(snapshotRequests, 1);
-  await chooseEntitySection(delayed, 'Actions for web-prod', 'Overview & Telemetry');
-  await chooseEntitySection(delayed, 'Actions for web-prod', 'Snapshots (0)');
+  await chooseEntitySection(delayed, 'Overview & Telemetry');
+  await chooseEntitySection(delayed, 'Snapshots (0)');
   await delayed.getByRole('heading', { name: 'Manual Instant Snapshot & Restoration' }).waitFor();
   assert.equal(snapshotRequests, 1, 'returning to a fresh tab must reuse the cached snapshot list');
 

@@ -264,6 +264,7 @@ export const id = {
   'node.containerName': 'Nama Container',
   'node.ipv4': 'Alamat IPv4',
   'node.ramAllocation': 'Alokasi RAM',
+  'node.noSearchResults': 'Tidak ada kontainer yang cocok dengan pencarian.',
   'node.noContainers': 'Belum ada container LXD di node ini. Klik "Buat Container LXD" untuk menambahkan.',
   'node.terminalShell': 'Terminal Shell',
   'node.inspectDetail': 'Inspect Detail LXD Penuh',

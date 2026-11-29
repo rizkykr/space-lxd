@@ -264,6 +264,7 @@ export const en = {
   'node.containerName': 'Container Name',
   'node.ipv4': 'IPv4 Address',
   'node.ramAllocation': 'RAM Allocation',
+  'node.noSearchResults': 'No containers match your search.',
   'node.noContainers': 'No LXD containers on this node yet. Click "Create LXD Container" to add one.',
   'node.terminalShell': 'Terminal Shell',
   'node.inspectDetail': 'Inspect Full LXD Detail',

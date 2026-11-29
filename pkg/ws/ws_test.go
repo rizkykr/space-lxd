@@ -54,3 +54,17 @@ func TestUnregisterOnlyRemovesOwnConn(t *testing.T) {
 		t.Fatal("stale conn must not evict registered agent")
 	}
 }
+
+func TestSnapshotPreservesEmptyHeartbeatInventory(t *testing.T) {
+	hub := NewHub()
+	agent := &AgentConnection{NodeID: "worker"}
+	_, instances, _, received := agent.Snapshot()
+	if instances != nil || received {
+		t.Fatal("a new connection must wait for its first heartbeat")
+	}
+	hub.HandleAgentMessage(agent, WSMessage{Type: MsgHeartbeat, Payload: []byte(`{"instances":[]}`)})
+	_, instances, _, received = agent.Snapshot()
+	if instances == nil || len(instances) != 0 || !received {
+		t.Fatal("a worker with zero instances must publish an empty inventory")
+	}
+}

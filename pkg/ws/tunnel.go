@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,20 +70,21 @@ type RPCReqPayload struct {
 }
 
 type AgentConnection struct {
-	NodeID    string
-	NodeName  string
-	Conn      *websocket.Conn
-	LastSeen  time.Time
-	HostStats lxd.HostStats
-	Instances []lxd.Instance
-	mu        sync.Mutex // guards writes to Conn AND HostStats/Instances/LastSeen
+	NodeID            string
+	NodeName          string
+	Conn              *websocket.Conn
+	LastSeen          time.Time
+	HostStats         lxd.HostStats
+	Instances         []lxd.Instance
+	heartbeatReceived bool
+	mu                sync.Mutex // guards writes to Conn AND HostStats/Instances/LastSeen
 }
 
-// LockedCopy returns a copy of dynamic fields under lock (fixes data race).
-func (a *AgentConnection) Snapshot() (hostStats lxd.HostStats, instances []lxd.Instance, lastSeen time.Time) {
+// Snapshot returns the latest heartbeat and an independent inventory slice.
+func (a *AgentConnection) Snapshot() (hostStats lxd.HostStats, instances []lxd.Instance, lastSeen time.Time, heartbeatReceived bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.HostStats, append([]lxd.Instance(nil), a.Instances...), a.LastSeen
+	return a.HostStats, slices.Clone(a.Instances), a.LastSeen, a.heartbeatReceived
 }
 
 type rpcWaiter struct {
@@ -250,6 +252,7 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 			agent.mu.Lock()
 			agent.HostStats = hb.HostStats
 			agent.Instances = hb.Instances
+			agent.heartbeatReceived = true
 			agent.mu.Unlock()
 		}
 

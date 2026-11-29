@@ -165,6 +165,7 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 			hostStats := lxdClient.GetHostStats()
 			instances, err := lxdClient.ListInstances()
 			if err != nil {
+				instances = nil
 				*lxdFailCount++
 				log.Printf("⚠️ [Watchdog] Failed to query local LXD daemon (%d/3): %v", *lxdFailCount, err)
 
