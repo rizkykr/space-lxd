@@ -80,7 +80,7 @@ for (const route of ROUTES) {
   }
 }
 
-await page.getByRole('button', { name: 'Account menu' }).click();
+await page.getByRole('button', { name: `${USER}, Account menu` }).click();
 await page.getByRole('menuitem', { name: 'Logout Account' }).click();
 await page.waitForURL(BASE + '/login');
 if ((await page.request.get(BASE + '/api/nodes')).status() !== 401) throw new Error('API still authenticated after logout');

@@ -368,7 +368,7 @@ export function NodeLXDsPage() {
                               <small className="workspace-workload-ip">{item.ipv4 || '—'}</small>
                             </td>
                             <td className="py-3.5 px-4 font-mono">
-                              <span className={isRunning ? 'text-emerald-400 font-bold' : 'text-muted-foreground'}>
+                              <span className={isRunning ? 'font-bold text-emerald-800 dark:text-emerald-300' : 'text-muted-foreground'}>
                                 {isRunning ? t('common.running') : item.status}
                               </span>
                             </td>

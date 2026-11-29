@@ -137,7 +137,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await mobile.getByRole('img', { name, exact: true }).locator('circle').waitFor();
   }
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  const account = mobile.getByRole('button', { name: 'Account menu' });
+  const account = mobile.getByRole('button', { name: 'admin, Account menu' });
   await account.focus();
   await mobile.keyboard.press('ArrowDown');
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).waitFor();
@@ -356,7 +356,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     assert.equal(await hostCharts.evaluate(el => el.open), true);
   }
 
-  await mobile.getByRole('button', { name: 'Account menu' }).click();
+  await mobile.getByRole('button', { name: 'admin, Account menu' }).click();
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).click();
   await mobile.waitForURL('**/login');
   const update = await makePage({ width: 1440, height: 900 });

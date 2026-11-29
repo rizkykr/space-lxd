@@ -162,8 +162,8 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="account-trigger" aria-label={t('console.accountMenu')}>
-                <Avatar><AvatarFallback>{username.slice(0, 1).toUpperCase()}</AvatarFallback></Avatar>
+              <Button variant="ghost" className="account-trigger" aria-label={`${username}, ${t('console.accountMenu')}`}>
+                <Avatar aria-hidden="true"><AvatarFallback><UserRound className="size-4" /></AvatarFallback></Avatar>
                 <span className="hidden max-w-28 truncate sm:inline">{username}</span>
                 <ChevronDown data-icon="inline-end" aria-hidden="true" />
               </Button>
