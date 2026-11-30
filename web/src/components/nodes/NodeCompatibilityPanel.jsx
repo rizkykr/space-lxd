@@ -18,7 +18,7 @@ const TEMPLATE_META = {
 
 function statusBadgeVariant(status) {
   if (status === 'ready' || status === 'pass') return 'success';
-  if (status === 'partial' || status === 'warn') return 'warning';
+  if (status === 'partial' || status === 'warn' || status === 'outdated_agent') return 'warning';
   if (status === 'blocked' || status === 'fail') return 'destructive';
   return 'secondary';
 }
@@ -64,7 +64,8 @@ export function NodeCompatibilityPanel({ nodeId, node, onOpenCreateLXD }) {
   const report = compatQuery.data;
   if (!report) return null;
 
-  const caps = report.capabilities || {};
+  const isOutdatedAgent = report.overall_status === 'outdated_agent';
+  const caps = isOutdatedAgent ? {} : (report.capabilities || {});
   const canLaunch = Boolean(caps.can_create_container || caps.can_create_vm);
   const safeTemplates = Array.isArray(caps.safe_templates) ? caps.safe_templates : [];
   const blockedTemplates = caps.blocked_templates || {};
@@ -136,6 +137,12 @@ export function NodeCompatibilityPanel({ nodeId, node, onOpenCreateLXD }) {
             <span>{t('compat.blockedNotice')}</span>
           </div>
         )}
+        {isOutdatedAgent && (
+          <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground flex items-start gap-2.5">
+            <AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{t('compat.outdatedNotice')}</span>
+          </div>
+        )}
         {report.overall_status === 'partial' && (
           <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-foreground flex items-start gap-2.5">
             <AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
@@ -176,6 +183,7 @@ export function NodeCompatibilityPanel({ nodeId, node, onOpenCreateLXD }) {
         </div>
 
         {/* Safe Configurations & Templates */}
+        {!isOutdatedAgent && (
         <div className="space-y-3 border-t border-border/60 pt-5">
           <div>
             <h2 className="text-xs font-mono font-semibold text-muted-foreground">
@@ -241,6 +249,7 @@ export function NodeCompatibilityPanel({ nodeId, node, onOpenCreateLXD }) {
             </div>
           </div>
         </div>
+        )}
       </CardContent>
     </Card>
   );

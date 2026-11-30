@@ -1320,6 +1320,11 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 	// Hardware info, compatibility & benchmark responses return their payload directly.
 	if req.Action == "get_hardware" || req.Action == "get_compatibility" || req.Action == "benchmark" {
 		if resp.Error != "" {
+			if req.Action == "get_compatibility" && strings.Contains(resp.Error, "unknown action") {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(outdatedAgentCompatibilityReport(nodeID, s.nodeDisplayName(nodeID)))
+				return
+			}
 			status := http.StatusBadGateway
 			if resp.Error == bench.ErrBenchmarkRunning.Error() {
 				status = http.StatusConflict
@@ -1375,6 +1380,24 @@ func (s *Server) nodeDisplayName(nodeID string) string {
 	return nodeID
 }
 
+func outdatedAgentCompatibilityReport(nodeID, nodeName string) lxd.CompatibilityReport {
+	return lxd.CompatibilityReport{
+		NodeID:        nodeID,
+		NodeName:      nodeName,
+		CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+		OverallStatus: "outdated_agent",
+		Checks: []lxd.CompatibilityCheck{
+			{
+				ID:          "agent_version",
+				Label:       "Worker Agent Version",
+				Status:      "warn",
+				Detail:      "The worker agent on this node is running an older version that does not support host compatibility checks yet.",
+				Remediation: "Upgrade lxd-manager-agent on this worker node (copy /opt/space-lxd/bin/lxd-manager-agent and /opt/space-lxd/scripts/upgrade-agent.sh from Master, then run: sudo bash ./upgrade-agent.sh ./lxd-manager-agent).",
+			},
+		},
+	}
+}
+
 func (s *Server) handleGetCompatibility(w http.ResponseWriter, r *http.Request) {
 	nodes, err := s.db.GetAllNodes()
 	if err != nil {
@@ -1397,6 +1420,10 @@ func (s *Server) handleGetCompatibility(w http.ResponseWriter, r *http.Request) 
 			}
 			if _, ok := s.hub.GetAgent(node.ID); ok {
 				resp, err := s.hub.SendRPC(node.ID, "get_compatibility", ws.RPCReqPayload{}, 10*time.Second)
+				if err == nil && strings.Contains(resp.Error, "unknown action") {
+					results[idx] = outdatedAgentCompatibilityReport(node.ID, node.Name)
+					return
+				}
 				if err == nil && resp.Error == "" && len(resp.Payload) > 0 {
 					var rep lxd.CompatibilityReport
 					if json.Unmarshal(resp.Payload, &rep) == nil {

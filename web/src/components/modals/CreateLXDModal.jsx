@@ -54,7 +54,7 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
     staleTime: 15_000,
   });
   const compat = compatQuery.data;
-  const caps = compat?.capabilities;
+  const caps = compat?.overall_status === 'outdated_agent' ? null : compat?.capabilities;
   const storagePools = Array.isArray(compat?.storage_pools) && compat.storage_pools.length > 0
     ? compat.storage_pools
     : (Array.isArray(pools.data) ? pools.data : []);
@@ -534,14 +534,14 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
                     <div role="status" className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                       compat.overall_status === 'blocked'
                         ? 'border-destructive/40 bg-destructive/10 text-foreground'
-                        : compat.overall_status === 'partial'
+                        : (compat.overall_status === 'partial' || compat.overall_status === 'outdated_agent')
                           ? 'border-amber-500/40 bg-amber-500/10 text-foreground'
                           : 'border-emerald-500/30 bg-emerald-500/10 text-foreground'
                     }`}>
                       <div className="flex items-start gap-2.5">
                         {compat.overall_status === 'blocked' ? (
                           <XCircle className="size-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
-                        ) : compat.overall_status === 'partial' ? (
+                        ) : (compat.overall_status === 'partial' || compat.overall_status === 'outdated_agent') ? (
                           <AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
                         ) : (
                           <ShieldCheck className="size-4 text-emerald-500 shrink-0 mt-0.5" aria-hidden="true" />
@@ -549,9 +549,11 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
                         <span>
                           {compat.overall_status === 'blocked'
                             ? t('wizard.compatBlocked')
-                            : compat.overall_status === 'partial'
-                              ? t('wizard.compatPartial')
-                              : t('wizard.compatReady')}
+                            : compat.overall_status === 'outdated_agent'
+                              ? t('compat.outdatedNotice')
+                              : compat.overall_status === 'partial'
+                                ? t('wizard.compatPartial')
+                                : t('wizard.compatReady')}
                         </span>
                       </div>
                       {compat.overall_status !== 'ready' && (
