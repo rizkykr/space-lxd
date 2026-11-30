@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Activity, ChevronRight, Gauge, KeyRound, Layers3, ListChecks, Server, Settings2, ShieldCheck, UserRound, X } from 'lucide-react';
+import { Activity, ChevronRight, Gauge, KeyRound, Layers3, ListChecks, Server, Settings2, UserRound, X } from 'lucide-react';
 import { useI18n } from '../../i18n';
 
 const groups = [
@@ -7,7 +7,6 @@ const groups = [
     ['/', 'console.overviewNav', Gauge],
     ['/nodes', 'nav.nodes', Server],
     ['/monitoring', 'nav.monitoring', Activity],
-    ['/compatibility', 'nav.compatibility', ShieldCheck],
   ]],
   ['nav.security', [
     ['/templates', 'nav.templates', KeyRound],

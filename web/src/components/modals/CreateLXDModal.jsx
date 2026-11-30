@@ -562,7 +562,7 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
                           className="shrink-0"
                           onClick={() => {
                             onClose();
-                            navigate({ to: '/compatibility' });
+                            navigate({ to: '/nodes/$nodeId', params: { nodeId: form.node_id }, search: { tab: 'compatibility' } });
                           }}
                         >
                           {t('wizard.compatOpenPage')}

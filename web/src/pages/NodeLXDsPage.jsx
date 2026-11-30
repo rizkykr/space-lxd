@@ -3,24 +3,27 @@ import { nodeActionQuery } from '../utils/queries';
 import { DataError, PageSkeleton, FormSkeleton, SkeletonRows } from '../components/ui/loading';
 import React, { useState, useRef, useId } from 'react';
 import { useOutletContext } from '../utils/outletContext';
-import { Link, useParams, useNavigate } from '@tanstack/react-router';
+import { Link, useParams, useNavigate, useSearch } from '@tanstack/react-router';
 import { EntityBackLink, EntityMenu, FactPanel, SectionTabs, SectionTabPanel } from '../components/ui/workspace';
 import { Card, Button, Badge, Input } from '../components/ui/primitives';
 import { DropdownMenuItem, DropdownMenuSeparator } from '../components/ui/dropdown-menu';
 import { TerminalModal } from '../components/modals/TerminalModal';
 import { NodeHostTerminal } from '../components/terminal/NodeHostTerminal';
+import { NodeCompatibilityPanel } from '../components/nodes/NodeCompatibilityPanel';
 import { ConfirmDialog } from '../components/modals/ConfirmDialog';
-import { Plus, Layers, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap } from 'lucide-react';
+import { Plus, Layers, Terminal, Square, Play, Trash2, Loader2, Server, Edit2, Check, X, Cpu, MemoryStick, HardDrive, Network, Gauge, Activity, RefreshCw, Zap, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 export function NodeLXDsPage() {
   const { nodeId } = useParams({ strict: false });
+  const search = useSearch({ strict: false });
   const navigate = useNavigate();
   const { nodes, clusterPending, clusterError, retryCluster, addToast, onOpenCreateLXD } = useOutletContext();
   const { t, lang } = useI18n();
 
   const tabsId = useId();
-  const [activeTab, setActiveTab] = useState('containers');
+  const initialTab = ['containers', 'details', 'compatibility', 'network', 'terminal'].includes(search?.tab) ? search.tab : 'containers';
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [terminalOpened, setTerminalOpened] = useState(false);
   const selectSection = (section) => {
     if (section === 'terminal') setTerminalOpened(true);
@@ -273,6 +276,7 @@ export function NodeLXDsPage() {
           <SectionTabs id={tabsId} label={t('console.nodeFacts')} value={activeTab} onChange={selectSection} sections={[
             ['containers', t('node.lxdContainers', { n: nodeLXDs.length }), Layers],
             ['details', t('console.nodeFacts'), Server],
+            ['compatibility', t('nav.compatibility'), ShieldCheck],
             ['network', t('console.networkSection'), Network],
             ['terminal', t('node.hostTerminal'), Terminal],
           ]} />
@@ -311,6 +315,13 @@ export function NodeLXDsPage() {
               </div>
             </Card>
 
+          )}
+        </SectionTabPanel>
+
+          {/* Tab: Host Compatibility */}
+        <SectionTabPanel id={tabsId} section="compatibility" active={activeTab === 'compatibility'}>
+          {activeTab === 'compatibility' && (
+            <NodeCompatibilityPanel nodeId={nodeId} node={targetNode} onOpenCreateLXD={onOpenCreateLXD} />
           )}
         </SectionTabPanel>
 
