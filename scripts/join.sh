@@ -67,6 +67,14 @@ echo "  Master URL : ${MASTER_URL:-<auto-probe endpoints>}"
 echo "  Node Name  : ${NODE_NAME}"
 echo "--------------------------------------------------------"
 
+prepare_snap_fuse() {
+  if [[ "$(systemd-detect-virt --container 2>/dev/null)" == lxc && -c /dev/fuse ]] &&
+     command -v apt-get >/dev/null && ! command -v squashfuse >/dev/null && ! command -v snapfuse >/dev/null; then
+    echo "Installing squashfuse for Snap mounts in this LXC container..."
+    apt-get install -y squashfuse && systemctl restart snapd
+  fi
+}
+
 # ── Step 0: Deteksi & Self-Healing Inisialisasi LXD Daemon ──────────────────────
 echo "${DIM}[1/6] Memeriksa keberadaan daemon LXD...${R}"
 export PATH="/snap/bin:${PATH}"
@@ -80,7 +88,9 @@ if ! lxc storage list >/dev/null 2>&1; then
     command -v snap &>/dev/null || apt-get install -y snapd >/dev/null 2>&1 || true
     # lxd-installer membungkus snap lxd dan menyediakan shim /usr/sbin/lxc
     if apt-get install -y lxd-installer >/dev/null 2>&1; then
-      command -v snap &>/dev/null && snap install lxd >/dev/null 2>&1 || true
+      if command -v snap &>/dev/null && prepare_snap_fuse; then
+        timeout -k 5s 15m snap install lxd || true
+      fi
     else
       # Debian / Ubuntu lama masih punya paket daemon `lxd`
       apt-get install -y lxd lvm2 >/dev/null 2>&1 || true
@@ -88,7 +98,9 @@ if ! lxc storage list >/dev/null 2>&1; then
     lxc storage list >/dev/null 2>&1 && INSTALLED=1
   fi
   if [ "$INSTALLED" -ne 1 ] && command -v snap &>/dev/null; then
-    snap install lxd >/dev/null 2>&1 || snap install lxd --classic >/dev/null 2>&1 || true
+    if prepare_snap_fuse; then
+      timeout -k 5s 15m snap install lxd || true
+    fi
     lxc storage list >/dev/null 2>&1 && INSTALLED=1
   fi
   if [ "$INSTALLED" -ne 1 ] && command -v dnf &>/dev/null; then

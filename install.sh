@@ -58,9 +58,18 @@ lxd_daemon_running() {
   command -v lxc >/dev/null 2>&1 && timeout -k 1s 5s lxc storage list >/dev/null 2>&1
 }
 
+prepare_snap_fuse() {
+  if [[ "$(systemd-detect-virt --container 2>/dev/null)" == lxc && -c /dev/fuse ]] &&
+     command -v apt-get >/dev/null && ! command -v squashfuse >/dev/null && ! command -v snapfuse >/dev/null; then
+    echo "Installing squashfuse for Snap mounts in this LXC container..."
+    apt-get install -y squashfuse && systemctl restart snapd
+  fi
+}
+
 # On Ubuntu 22.04+ the LXD daemon ships as a snap (there is no `lxd` deb).
 install_lxd_snap() {
   command -v snap >/dev/null 2>&1 || return 1
+  prepare_snap_fuse || return 1
   info "Installing LXD via snap..."
   if ! timeout -k 5s 15m snap install lxd; then
     timeout -k 1s 10s snap list lxd >/dev/null 2>&1 || return 1

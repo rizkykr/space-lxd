@@ -675,6 +675,12 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		opts.Nesting = true
 	}
 
+	if !isVM && !opts.Privileged {
+		if failure := checkUnprivilegedContainerHost(); failure != "" {
+			return fmt.Errorf("Gagal launch LXD '%s': %s", name, ExplainLaunchFailure(failure))
+		}
+	}
+
 	lxcBin := FindLXCBin()
 
 	if logFn != nil {
@@ -836,7 +842,7 @@ func ExplainLaunchFailure(message string) string {
 		return message
 	}
 	return message + "\n" + hint +
-		" Periksa /proc/1/uid_map, /proc/1/gid_map, /etc/subuid, dan /etc/subgid di node tujuan." +
+		" Periksa /proc/1/uid_map dan /proc/1/gid_map di node tujuan; untuk LXD non-Snap, periksa juga /etc/subuid dan /etc/subgid." +
 		" Jika node berjalan di CT Proxmox, periksa juga delegasi UID/GID dari host Proxmox atau gunakan node LXD di VM Proxmox."
 }
 

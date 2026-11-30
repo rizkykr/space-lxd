@@ -71,6 +71,14 @@ If DNS works and APT still shows no candidate for `speedtest-cli`, check that th
 
 ---
 
+### Running a node on Proxmox
+
+Use a Linux VM to run LXD without nested container UID/GID delegation. If the VM will also host LXD virtual machines, its Proxmox CPU and KVM configuration must expose virtualization to the guest.
+
+A Proxmox CT needs nesting enabled and enough non-root user and group IDs delegated by the Proxmox host to run unprivileged child containers. A standard 65,536-ID map has only 65,535 IDs available after excluding the CT's root. On Ubuntu CTs with `/dev/fuse` enabled, the installer and worker join prepare `squashfuse` when needed for Snap. UID/GID delegation remains a Proxmox host setting. If LXD runs as a Snap, changing subordinate IDs inside the guest does not change Snap's ID allocation.
+
+See the [LXD ID mapping documentation](https://canonical.com/lxd/docs/latest/userns-idmap/) and [Proxmox container documentation](https://github.com/proxmox/pve-docs/blob/master/pct.adoc).
+
 ### Dashboard updates on managed hosts
 
 New managed installations and upgrades configure both CLI and web updates automatically. Use **Avatar → System Update** in the dashboard or run `sudo space-lxd update` on the master. An older managed master without the web updater gets it on its next CLI upgrade. The dashboard service can start only the dedicated update unit, which runs the same managed upgrade and reports progress across a master restart. Inspect its logs with `sudo journalctl -u space-lxd-update.service -n 100`.
