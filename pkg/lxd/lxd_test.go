@@ -1,6 +1,10 @@
 package lxd
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestValidName(t *testing.T) {
 	good := []string{"web1", "a", "Web-1", "x9-y", "n0de_master"}
@@ -114,5 +118,36 @@ func TestRecordedImageNameUsesInstalledLTSVersion(t *testing.T) {
 	config["user.space_lxd.image"] = "ubuntu:24.04"
 	if got := recordedImageName(config); got != "ubuntu:24.04" {
 		t.Fatalf("explicit image = %q", got)
+	}
+}
+
+func TestInstanceLaunchConfigByType(t *testing.T) {
+	opts := LaunchOptions{Nesting: true, CPUAllowance: "75"}
+	args := instanceLaunchConfig(opts, "Etc/UTC")
+	for _, value := range []string{"security.privileged=false", "security.nesting=true", "limits.cpu.allowance=75%", "limits.memory.swap=false"} {
+		if !slices.Contains(args, value) {
+			t.Errorf("container launch missing %q: %v", value, args)
+		}
+	}
+	opts.Privileged = true
+	if !slices.Contains(instanceLaunchConfig(opts, "Etc/UTC"), "security.privileged=true") {
+		t.Error("explicit privileged container setting was lost")
+	}
+	opts.Type = "virtual-machine"
+	if got := instanceLaunchConfig(opts, "Etc/UTC"); !slices.Equal(got, []string{"--vm"}) {
+		t.Errorf("VM received container-only settings: %v", got)
+	}
+}
+
+func TestExplainLaunchFailure(t *testing.T) {
+	const raw = "Failed initialising instance: LXD doesn't have a uid/gid allocation. In this mode, only privileged containers are supported"
+	explained := ExplainLaunchFailure(raw)
+	if !strings.HasPrefix(explained, raw) || !strings.Contains(explained, "/proc/1/uid_map") ||
+		ExplainLaunchFailure(explained) != explained {
+		t.Fatalf("unexpected launch diagnosis: %q", explained)
+	}
+	const other = "Failed to pull image"
+	if ExplainLaunchFailure(other) != other {
+		t.Fatal("unrelated launch failure was changed")
 	}
 }

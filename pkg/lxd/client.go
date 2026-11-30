@@ -667,8 +667,11 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	autostart := opts.Autostart
 	sshKey, templatePreset := opts.SSHKey, opts.TemplatePreset
 
-	// Nested containers (Docker/Podman inside LXD) require security.nesting.
-	if templatePreset == "docker" || templatePreset == "nodejs" {
+	isVM := instType == "virtual-machine"
+	if isVM {
+		opts.Privileged = false
+		opts.Nesting = false
+	} else if templatePreset == "docker" || templatePreset == "nodejs" {
 		opts.Nesting = true
 	}
 
@@ -731,24 +734,9 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		"launch", image, name,
 		"-c", fmt.Sprintf("limits.memory=%dGB", ramGB),
 		"-c", fmt.Sprintf("limits.cpu=%d", cpuCores),
-		"-c", "environment.TZ=" + nodeTZ,
 	}
 
-	if instType == "virtual-machine" {
-		args = append(args, "--vm")
-	}
-
-	if opts.Nesting {
-		args = append(args,
-			"-c", "security.nesting=true",
-			"-c", "security.syscalls.intercept.mknod=true",
-			"-c", "security.syscalls.intercept.setxattr=true",
-		)
-	}
-
-	if opts.Privileged {
-		args = append(args, "-c", "security.privileged=true")
-	}
+	args = append(args, instanceLaunchConfig(opts, nodeTZ)...)
 
 	if strings.TrimSpace(opts.StoragePool) != "" {
 		args = append(args, "--storage", strings.TrimSpace(opts.StoragePool))
@@ -757,20 +745,6 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if strings.TrimSpace(opts.Network) != "" {
 		args = append(args, "--network", strings.TrimSpace(opts.Network))
 	}
-
-	if strings.TrimSpace(opts.CPUAllowance) != "" {
-		allowance := strings.TrimSpace(opts.CPUAllowance)
-		if !strings.HasSuffix(allowance, "%") {
-			allowance += "%"
-		}
-		args = append(args, "-c", fmt.Sprintf("limits.cpu.allowance=%s", allowance))
-	}
-
-	swapVal := "true"
-	if !opts.MemorySwap {
-		swapVal = "false"
-	}
-	args = append(args, "-c", fmt.Sprintf("limits.memory.swap=%s", swapVal))
 
 	if len(userDataParts) > 1 {
 		cloudConfigStr := strings.Join(userDataParts, "\n")
@@ -827,7 +801,43 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		return fmt.Errorf("Akses LXD socket ditolak / daemon mati. Jalankan: sudo snap restart lxd")
 	}
 	// Honest failure: never fabricate a "simulation mode" success.
-	return fmt.Errorf("Gagal launch LXD '%s': %s", name, lastOut)
+	return fmt.Errorf("Gagal launch LXD '%s': %s", name, ExplainLaunchFailure(lastOut))
+}
+
+func instanceLaunchConfig(opts LaunchOptions, nodeTZ string) []string {
+	if opts.Type == "virtual-machine" {
+		return []string{"--vm"}
+	}
+	args := []string{
+		"-c", "environment.TZ=" + nodeTZ,
+		"-c", fmt.Sprintf("security.privileged=%t", opts.Privileged),
+		"-c", fmt.Sprintf("limits.memory.swap=%t", opts.MemorySwap),
+	}
+	if opts.Nesting {
+		args = append(args, "-c", "security.nesting=true",
+			"-c", "security.syscalls.intercept.mknod=true",
+			"-c", "security.syscalls.intercept.setxattr=true")
+	}
+	if strings.TrimSpace(opts.CPUAllowance) != "" {
+		allowance := strings.TrimSpace(opts.CPUAllowance)
+		if !strings.HasSuffix(allowance, "%") {
+			allowance += "%"
+		}
+		args = append(args, "-c", fmt.Sprintf("limits.cpu.allowance=%s", allowance))
+	}
+
+	return args
+}
+
+func ExplainLaunchFailure(message string) string {
+	const hint = "Host LXD belum menyediakan alokasi UID/GID untuk container unprivileged."
+	if strings.Contains(message, hint) ||
+		!strings.Contains(strings.ToLower(message), "doesn't have a uid/gid allocation") {
+		return message
+	}
+	return message + "\n" + hint +
+		" Periksa /proc/1/uid_map, /proc/1/gid_map, /etc/subuid, dan /etc/subgid di node tujuan." +
+		" Jika node berjalan di CT Proxmox, periksa juga delegasi UID/GID dari host Proxmox atau gunakan node LXD di VM Proxmox."
 }
 
 func (c *Client) postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ string) {

@@ -1293,7 +1293,7 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if resp.Error != "" {
-			logFn(fmt.Sprintf("❌ Launch Error: %s", resp.Error))
+			logFn(fmt.Sprintf("❌ Launch Error: %s", lxd.ExplainLaunchFailure(resp.Error)))
 			return
 		}
 
@@ -1324,6 +1324,10 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write(resp.Payload)
 			return
 		}
+	}
+
+	if req.Action == "launch" && resp.Error != "" {
+		resp.Error = lxd.ExplainLaunchFailure(resp.Error)
 	}
 
 	if resp.Error == "" {
