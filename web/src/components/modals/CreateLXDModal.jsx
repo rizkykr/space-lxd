@@ -1,4 +1,4 @@
-import { apiQuery, settingsQuery, sshKeysQuery } from '../../utils/queries';
+import { apiQuery, nodeActionQuery, settingsQuery, sshKeysQuery } from '../../utils/queries';
 import { DataError, FormSkeleton, LoadingRegion, Skeleton, SkeletonRows } from '../ui/loading';
 import React, { useState, useEffect, useRef, Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -6,13 +6,14 @@ import { useNavigate } from '@tanstack/react-router';
 import { Card, Button, Badge, Field, FieldLabel, Input, Select } from '../ui/primitives';
 import {
   Sparkles, Check, X, Loader2, CheckCircle2, ArrowLeft, ArrowRight,
-  Server, Cpu, HardDrive, Layers, Key, ShieldCheck, Box, Rocket, Settings2, Network, Gauge
+  Server, Cpu, HardDrive, Layers, Key, ShieldCheck, Box, Rocket, Settings2, Network, Gauge,
+  AlertTriangle, XCircle
 } from 'lucide-react';
 import { DialogClose, NativeDialog } from '../ui/native-dialog';
 import { getImageVersions } from '../../utils/imageVersions';
 import { useI18n } from '../../i18n';
 
-export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
+export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose }) {
   const navigate = useNavigate();
   const nameRef = useRef(null);
   const [showNameError, setShowNameError] = useState(false);
@@ -27,20 +28,18 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
   const bridges = useQuery(apiQuery(['networks'], '/api/networks', { enabled: step === 3, staleTime: 60_000 }));
   const defaults = useQuery({ ...settingsQuery, enabled: step <= 3 });
   const sshKeys = Array.isArray(keys.data) ? keys.data : [];
-  const storagePools = Array.isArray(pools.data) ? pools.data : [];
-  const networks = Array.isArray(bridges.data) ? bridges.data : [];
   const appliedDefaults = useRef(false);
   const [form, setForm] = useState({
     node_id: initialNodeId || nodes[0]?.id || 'local-master',
     name: '',
-    type: 'container',
+    type: initialConfig?.type || 'container',
     image: 'ubuntu:lts',
     ram_gb: 2,
     cpu_cores: 2,
     disk_gb: 20,
     autostart: true,
     ssh_key: '',
-    template_preset: 'none',
+    template_preset: initialConfig?.templatePreset || 'none',
     storage_pool: '',
     network: '',
     privileged: false,
@@ -48,6 +47,20 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
     cpu_allowance: '',
     memory_swap: true
   });
+
+  const compatQuery = useQuery({
+    ...nodeActionQuery(form.node_id, 'get_compatibility'),
+    enabled: Boolean(form.node_id),
+    staleTime: 15_000,
+  });
+  const compat = compatQuery.data;
+  const caps = compat?.capabilities;
+  const storagePools = Array.isArray(compat?.storage_pools) && compat.storage_pools.length > 0
+    ? compat.storage_pools
+    : (Array.isArray(pools.data) ? pools.data : []);
+  const networks = Array.isArray(compat?.networks) && compat.networks.length > 0
+    ? compat.networks
+    : (Array.isArray(bridges.data) ? bridges.data : []);
 
   const [customRamActive, setCustomRamActive] = useState(false);
   const [customCpuActive, setCustomCpuActive] = useState(false);
@@ -70,15 +83,48 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
   }, [defaults.data, step]);
 
   useEffect(() => {
-    const pool = pools.data?.[0]?.name;
-    const network = (bridges.data?.find?.(item => item.name === 'lxdbr0') ?? bridges.data?.[0])?.name;
+    const pool = storagePools[0]?.name;
+    const network = (networks.find?.(item => item.name === 'lxdbr0') ?? networks[0])?.name;
     if (!pool && !network) return;
     setForm(prev => ({
       ...prev,
-      storage_pool: prev.storage_pool || pool || '',
-      network: prev.network || network || '',
+      storage_pool: storagePools.some(p => p.name === prev.storage_pool) ? prev.storage_pool : (pool || ''),
+      network: networks.some(n => n.name === prev.network) ? prev.network : (network || ''),
     }));
-  }, [pools.data, bridges.data]);
+  }, [storagePools, networks]);
+
+  useEffect(() => {
+    if (!caps) return;
+    setForm(prev => {
+      let nextType = prev.type;
+      if (prev.type === 'virtual-machine' && !caps.can_create_vm && caps.can_create_container) {
+        nextType = 'container';
+      } else if (prev.type === 'container' && !caps.can_create_container && caps.can_create_vm) {
+        nextType = 'virtual-machine';
+      }
+      let nextTemplate = prev.template_preset;
+      if (caps.blocked_templates?.[nextTemplate] && Array.isArray(caps.safe_templates) && caps.safe_templates.length > 0) {
+        nextTemplate = caps.safe_defaults?.template_preset || caps.safe_templates[0];
+      }
+      const nextNesting = (!caps.can_nesting || nextType === 'virtual-machine') ? false : prev.nesting;
+      const nextPrivileged = (!caps.can_privileged || nextType === 'virtual-machine') ? false : prev.privileged;
+      if (
+        nextType === prev.type &&
+        nextTemplate === prev.template_preset &&
+        nextNesting === prev.nesting &&
+        nextPrivileged === prev.privileged
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        type: nextType,
+        template_preset: nextTemplate,
+        nesting: nextNesting,
+        privileged: nextPrivileged,
+      };
+    });
+  }, [caps]);
 
   const targetNode = nodes.find(n => n.id === form.node_id) || nodes[0];
   const targetNodeName = targetNode?.name || form.node_id;
@@ -249,12 +295,12 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
     5: t('wizard.nextReview')
   };
 
-  const AdvancedToggle = ({ id, checked, onChange, label, desc }) => (
-    <label htmlFor={id} className="flex items-start gap-3 cursor-pointer rounded-xl border border-border bg-background p-3.5 hover:border-primary/40 transition">
-      <input id={id} type="checkbox" checked={checked} onChange={onChange} className="accent-primary size-4 mt-0.5 shrink-0" />
+  const AdvancedToggle = ({ id, checked, onChange, label, desc, disabled = false }) => (
+    <label htmlFor={id} className={`flex items-start gap-3 rounded-xl border border-border bg-background p-3.5 transition ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-primary/40'}`}>
+      <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} className="accent-primary size-4 mt-0.5 shrink-0" />
       <span className="space-y-1">
         <span className="block text-xs font-semibold text-foreground">{label}</span>
-        <span className="block text-[11px] text-muted-foreground leading-relaxed">{desc}</span>
+        <span className="block text-[11px] text-muted-foreground leading-relaxed">{disabled ? t('wizard.compatOptionUnsupported') : desc}</span>
       </span>
     </label>
   );
@@ -477,6 +523,53 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                       <span>{t('wizard.nodeNameHint')}</span>
                     </div>
                   </div>
+
+                  {/* Compatibility Status Banner */}
+                  {compatQuery.isPending ? (
+                    <div className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground flex items-center gap-2">
+                      <Loader2 className="size-3.5 animate-spin shrink-0" aria-hidden="true" />
+                      <span>{t('wizard.compatChecking')}</span>
+                    </div>
+                  ) : compat && (
+                    <div role="status" className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      compat.overall_status === 'blocked'
+                        ? 'border-destructive/40 bg-destructive/10 text-foreground'
+                        : compat.overall_status === 'partial'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-foreground'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-foreground'
+                    }`}>
+                      <div className="flex items-start gap-2.5">
+                        {compat.overall_status === 'blocked' ? (
+                          <XCircle className="size-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
+                        ) : compat.overall_status === 'partial' ? (
+                          <AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="size-4 text-emerald-500 shrink-0 mt-0.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {compat.overall_status === 'blocked'
+                            ? t('wizard.compatBlocked')
+                            : compat.overall_status === 'partial'
+                              ? t('wizard.compatPartial')
+                              : t('wizard.compatReady')}
+                        </span>
+                      </div>
+                      {compat.overall_status !== 'ready' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          onClick={() => {
+                            onClose();
+                            navigate({ to: '/compatibility' });
+                          }}
+                        >
+                          {t('wizard.compatOpenPage')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -487,24 +580,43 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                     <SectionLabel icon={<Box className="size-4 text-primary" />}>{t('wizard.instanceType')}</SectionLabel>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {[
-                        { id: 'container', title: t('wizard.container'), icon: '📦', desc: t('wizard.containerDesc') },
-                        { id: 'virtual-machine', title: t('wizard.vm'), icon: '🖥️', desc: t('wizard.vmDesc') }
+                        {
+                          id: 'container',
+                          title: t('wizard.container'),
+                          icon: '📦',
+                          desc: t('wizard.containerDesc'),
+                          disabled: Boolean(caps && !caps.can_create_container),
+                        },
+                        {
+                          id: 'virtual-machine',
+                          title: t('wizard.vm'),
+                          icon: '🖥️',
+                          desc: t('wizard.vmDesc'),
+                          disabled: Boolean(caps && !caps.can_create_vm),
+                        }
                       ].map(item => (
                         <button type="button"
                           key={item.id}
+                          disabled={item.disabled}
                           aria-pressed={form.type === item.id} aria-label={item.title}
-                          onClick={() => changeType(item.id)}
+                          onClick={() => !item.disabled && changeType(item.id)}
 
-                          className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
-                            form.type === item.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
+                          className={`w-full text-start p-4 rounded-2xl border transition flex items-center gap-3 ${
+                            item.disabled
+                              ? 'border-border bg-muted/40 opacity-55 cursor-not-allowed'
+                              : form.type === item.id
+                                ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary cursor-pointer'
+                                : 'border-border bg-background hover:bg-accent cursor-pointer'
                           }`}
                         >
                           <span className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{item.icon}</span>
                           <span className="block space-y-0.5">
                             <span className="block font-bold text-foreground text-sm">{item.title}</span>
-                            <span className="block text-[11px] text-muted-foreground">{item.desc}</span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {item.disabled ? t('wizard.compatTypeBlocked') : item.desc}
+                            </span>
                           </span>
-                          {form.type === item.id && <Check className="size-5 text-primary shrink-0 ml-auto" />}
+                          {form.type === item.id && !item.disabled && <Check className="size-5 text-primary shrink-0 ml-auto" />}
                         </button>
                       ))}
                     </div>
@@ -773,24 +885,40 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {appTemplates.map(tpl => (
-                      <button type="button"
-                        key={tpl.id}
-                        aria-pressed={form.template_preset === tpl.id} aria-label={tpl.title}
-                        onClick={() => setForm({ ...form, template_preset: tpl.id })}
+                    {appTemplates.map(tpl => {
+                      const blockedReason = caps?.blocked_templates?.[tpl.id];
+                      const isSafe = Boolean(caps?.safe_templates?.includes(tpl.id));
+                      const isBlocked = Boolean(blockedReason);
+                      return (
+                        <button type="button"
+                          key={tpl.id}
+                          disabled={isBlocked}
+                          aria-pressed={form.template_preset === tpl.id} aria-label={tpl.title}
+                          onClick={() => !isBlocked && setForm({ ...form, template_preset: tpl.id })}
 
-                        className={`w-full text-start p-4 rounded-2xl border transition cursor-pointer flex items-center gap-3 ${
-                          form.template_preset === tpl.id ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary' : 'border-border bg-background hover:bg-accent'
-                        }`}
-                      >
-                        <span className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{tpl.icon}</span>
-                        <span className="block space-y-0.5 min-w-0">
-                          <span className="block font-bold text-foreground text-sm">{tpl.title}</span>
-                          <span className="block text-[11px] text-muted-foreground">{tpl.desc}</span>
-                        </span>
-                        {form.template_preset === tpl.id && <Check className="size-5 text-primary shrink-0 ml-auto" />}
-                      </button>
-                    ))}
+                          className={`w-full text-start p-4 rounded-2xl border transition flex items-center gap-3 ${
+                            isBlocked
+                              ? 'border-border bg-muted/40 opacity-60 cursor-not-allowed'
+                              : form.template_preset === tpl.id
+                                ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary cursor-pointer'
+                                : 'border-border bg-background hover:bg-accent cursor-pointer'
+                          }`}
+                        >
+                          <span className="size-11 rounded-xl bg-background border border-border flex items-center justify-center text-xl shrink-0">{tpl.icon}</span>
+                          <span className="block space-y-1 min-w-0 flex-1">
+                            <span className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-foreground text-sm">{tpl.title}</span>
+                              {isSafe && <Badge variant="success">{t('wizard.compatTemplateSafe')}</Badge>}
+                              {isBlocked && <Badge variant="warning">{t('wizard.compatTemplateBlocked')}</Badge>}
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {isBlocked ? blockedReason : tpl.desc}
+                            </span>
+                          </span>
+                          {form.template_preset === tpl.id && !isBlocked && <Check className="size-5 text-primary shrink-0 ml-auto" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -865,6 +993,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                       <AdvancedToggle
                         id="chk_wizard_nesting"
                         checked={form.nesting}
+                        disabled={form.type === 'virtual-machine' || Boolean(caps && !caps.can_nesting)}
                         onChange={(e) => setForm({ ...form, nesting: e.target.checked })}
                         label={t('wizard.nesting')}
                         desc={t('wizard.nestingDesc')}
@@ -872,6 +1001,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                       <AdvancedToggle
                         id="chk_wizard_privileged"
                         checked={form.privileged}
+                        disabled={form.type === 'virtual-machine' || Boolean(caps && !caps.can_privileged)}
                         onChange={(e) => setForm({ ...form, privileged: e.target.checked })}
                         label={t('wizard.privileged')}
                         desc={t('wizard.privilegedDesc')}
@@ -924,7 +1054,7 @@ export function CreateLXDModal({ nodes, initialNodeId, onClose }) {
                 <ArrowRight className="size-4 ml-1.5" />
               </Button>
             ) : (
-              <Button key="deploy" type="submit" form="create-lxd-form" disabled={isDeploying} className="font-bold">
+              <Button key="deploy" type="submit" form="create-lxd-form" disabled={isDeploying || compat?.overall_status === 'blocked'} className="font-bold">
                 {isDeploying ? <Loader2 className="size-4 animate-spin mr-1.5" /> : <Rocket className="size-4 mr-1.5" />}
                 {isDeploying ? t('wizard.deployingBtn') : t('wizard.deploy')}
               </Button>

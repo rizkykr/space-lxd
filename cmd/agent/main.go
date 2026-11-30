@@ -467,6 +467,12 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 			hw := bench.GetHardwareInfo()
 			payload, _ := json.Marshal(hw)
 			respMsg.Payload = payload
+		case "get_compatibility":
+			log.Printf("🩺 [Agent] Running host compatibility check for node '%s'...", msg.NodeID)
+			compat := lxdClient.GetCompatibility()
+			compat.NodeID = msg.NodeID
+			payload, _ := json.Marshal(compat)
+			respMsg.Payload = payload
 		default:
 			err = fmt.Errorf("unknown action '%s'", msg.Action)
 		}

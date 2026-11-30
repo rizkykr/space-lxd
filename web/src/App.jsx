@@ -14,6 +14,7 @@ const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
 const NodeLXDsPage = lazy(() => import('./pages/NodeLXDsPage'));
 const LXDDetailPage = lazy(() => import('./pages/LXDDetailPage'));
+const CompatibilityPage = lazy(() => import('./pages/CompatibilityPage'));
 const SSHKeysAndTemplatesPage = lazy(() => import('./pages/SSHKeysAndTemplatesPage'));
 const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
@@ -62,6 +63,7 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'monitoring', component: page(MonitoringPage, 'monitoring') }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes', component: page(NodesPage, 'nodes') }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'nodes/$nodeId', component: page(NodeLXDsPage, 'node') }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'compatibility', component: page(CompatibilityPage, 'nodes') }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds', component: () => <Navigate to="/nodes" replace /> }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'lxds/$nodeId/$lxdName', component: page(LXDDetailPage, 'instance') }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'templates', component: page(SSHKeysAndTemplatesPage, 'keys') }),

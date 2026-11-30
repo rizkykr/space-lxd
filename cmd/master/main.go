@@ -180,6 +180,7 @@ func main() {
 	mux.HandleFunc("/api/nodes/register", srv.handleAgentRegister)
 	mux.HandleFunc("/api/nodes/endpoints", srv.handleGetEndpoints)
 	mux.HandleFunc("/api/nodes/", srv.handleNodeAction)
+	mux.HandleFunc("/api/compatibility", srv.handleGetCompatibility)
 	mux.HandleFunc("/api/storage-pools", srv.handleGetStoragePools)
 	mux.HandleFunc("/api/networks", srv.handleGetNetworks)
 	mux.HandleFunc("/api/images", srv.handleImageCatalog)
@@ -1139,6 +1140,13 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(hw)
 			return
+		case "get_compatibility":
+			compat := lxdClient.GetCompatibility()
+			compat.NodeID = "local-master"
+			compat.NodeName = s.nodeDisplayName("local-master")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(compat)
+			return
 		case "benchmark":
 			result, err := bench.RunBenchmark()
 			if err != nil {
@@ -1309,8 +1317,8 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Hardware info & benchmark responses return their payload directly.
-	if req.Action == "get_hardware" || req.Action == "benchmark" {
+	// Hardware info, compatibility & benchmark responses return their payload directly.
+	if req.Action == "get_hardware" || req.Action == "get_compatibility" || req.Action == "benchmark" {
 		if resp.Error != "" {
 			status := http.StatusBadGateway
 			if resp.Error == bench.ErrBenchmarkRunning.Error() {
@@ -1350,6 +1358,76 @@ func (s *Server) handleGetNetworks(w http.ResponseWriter, r *http.Request) {
 	nets, _ := client.ListNetworks()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(nets)
+}
+
+func (s *Server) nodeDisplayName(nodeID string) string {
+	nodes, err := s.db.GetAllNodes()
+	if err == nil {
+		for _, n := range nodes {
+			if n.ID == nodeID && n.Name != "" {
+				return n.Name
+			}
+		}
+	}
+	if nodeID == "local-master" {
+		return "Master Node"
+	}
+	return nodeID
+}
+
+func (s *Server) handleGetCompatibility(w http.ResponseWriter, r *http.Request) {
+	nodes, err := s.db.GetAllNodes()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	results := make([]lxd.CompatibilityReport, len(nodes))
+	var wg sync.WaitGroup
+	for i, n := range nodes {
+		wg.Add(1)
+		go func(idx int, node db.Node) {
+			defer wg.Done()
+			if node.ID == "local-master" || node.IsMaster {
+				rep := lxd.NewClient(s.cfg.LXDSocket).GetCompatibility()
+				rep.NodeID = node.ID
+				rep.NodeName = node.Name
+				results[idx] = rep
+				return
+			}
+			if _, ok := s.hub.GetAgent(node.ID); ok {
+				resp, err := s.hub.SendRPC(node.ID, "get_compatibility", ws.RPCReqPayload{}, 10*time.Second)
+				if err == nil && resp.Error == "" && len(resp.Payload) > 0 {
+					var rep lxd.CompatibilityReport
+					if json.Unmarshal(resp.Payload, &rep) == nil {
+						rep.NodeID = node.ID
+						rep.NodeName = node.Name
+						results[idx] = rep
+						return
+					}
+				}
+			}
+			results[idx] = lxd.CompatibilityReport{
+				NodeID:        node.ID,
+				NodeName:      node.Name,
+				CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+				OverallStatus: "offline",
+				Checks: []lxd.CompatibilityCheck{
+					{
+						ID:          "agent_online",
+						Label:       "Worker Agent Connection",
+						Status:      "fail",
+						Detail:      "Worker node is currently offline or unreachable.",
+						Remediation: "Ensure lxd-manager-agent is running on the worker node and connected to Master.",
+					},
+				},
+			}
+		}(i, n)
+	}
+	wg.Wait()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(results)
 }
 
 func (s *Server) handleGetAuditLogs(w http.ResponseWriter, r *http.Request) {

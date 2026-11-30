@@ -152,7 +152,15 @@ export function ProtectedLayout() {
               retryCluster: cluster.refetch,
               addToast,
               onOpenAddNode: handleOpenAddNode,
-              onOpenCreateLXD: (nodeId) => setCreateTarget(typeof nodeId === 'string' ? nodeId : '')
+              onOpenCreateLXD: (target) => {
+                if (typeof target === 'string') {
+                  setCreateTarget({ nodeId: target });
+                } else if (target && typeof target === 'object') {
+                  setCreateTarget(target);
+                } else {
+                  setCreateTarget({ nodeId: '' });
+                }
+              }
             }}
           >
             <Outlet />
@@ -190,7 +198,8 @@ export function ProtectedLayout() {
       {createTarget !== null && (
         <CreateLXDModal
           nodes={nodes}
-          initialNodeId={createTarget}
+          initialNodeId={createTarget?.nodeId || ''}
+          initialConfig={createTarget}
           onClose={() => setCreateTarget(null)}
         />
       )}
