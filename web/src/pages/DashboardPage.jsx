@@ -46,7 +46,7 @@ export function DashboardPage() {
           <h1 id="overview-title">{t('console.overview')}</h1>
 
           <div className="console-hero-actions">
-            <Button variant="hero" onClick={onOpenCreateLXD}><Plus data-icon="inline-start" />{t('dash.createLxd')}</Button>
+            <Button variant="hero" onClick={() => onOpenCreateLXD()}><Plus data-icon="inline-start" />{t('dash.createLxd')}</Button>
             <Button variant="heroOutline" onClick={onOpenAddNode}><Server data-icon="inline-start" />{t('dash.addNode')}</Button>
           </div>
         </div>

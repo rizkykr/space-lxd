@@ -153,9 +153,13 @@ export function ProtectedLayout() {
               addToast,
               onOpenAddNode: handleOpenAddNode,
               onOpenCreateLXD: (target) => {
+                // Only a node id string or a wizard config object is accepted:
+                // onClick handlers forward the React event, and its `type`
+                // ("click") must never become the instance type.
                 if (typeof target === 'string') {
                   setCreateTarget({ nodeId: target });
-                } else if (target && typeof target === 'object') {
+                } else if (target && typeof target === 'object' &&
+                  (typeof target.nodeId === 'string' || typeof target.templatePreset === 'string')) {
                   setCreateTarget(target);
                 } else {
                   setCreateTarget({ nodeId: '' });

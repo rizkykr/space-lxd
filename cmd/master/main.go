@@ -61,6 +61,11 @@ type Server struct {
 	versionInfo *updater.VersionInfo
 	versionAt   time.Time
 
+	tsMu   sync.Mutex // guards the Tailscale probe cache
+	tsAt   time.Time
+	tsIP   string
+	tsName string
+
 	imageCatalogMu sync.Mutex
 	imageCatalog   imageCatalogResponse
 	imageCatalogAt time.Time
@@ -70,6 +75,10 @@ type Server struct {
 }
 
 const clusterSnapshotTTL = 2 * time.Second
+
+// tailscaleProbeTTL caches the Tailscale probe: it spawns two `tailscale`
+// invocations per call and only changes when the mesh membership changes.
+const tailscaleProbeTTL = 5 * time.Minute
 
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "init-admin" {
@@ -809,7 +818,7 @@ func (s *Server) discoverMasterEndpoints() []string {
 	}
 
 	// 2. Tailscale: MagicDNS hostname + 100.x.y.z IP (works behind NAT/CGNAT)
-	tsIP, tsName := detectTailscale()
+	tsIP, tsName := s.cachedTailscale()
 	if tsIP != "" {
 		add(fmt.Sprintf("http://%s:%s", tsIP, port))
 	}
@@ -823,6 +832,20 @@ func (s *Server) discoverMasterEndpoints() []string {
 	}
 
 	return eps
+}
+
+// cachedTailscale returns the node's Tailscale identity, probing at most once
+// per tailscaleProbeTTL (including negative results, so hosts without
+// Tailscale do not pay for a timeout on every endpoint discovery).
+func (s *Server) cachedTailscale() (ip, name string) {
+	s.tsMu.Lock()
+	defer s.tsMu.Unlock()
+	if time.Since(s.tsAt) < tailscaleProbeTTL {
+		return s.tsIP, s.tsName
+	}
+	s.tsIP, s.tsName = detectTailscale()
+	s.tsAt = time.Now()
+	return s.tsIP, s.tsName
 }
 
 // detectTailscale returns the node's Tailscale IPv4 and MagicDNS hostname (if any).
@@ -951,32 +974,8 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 	}
 	nodeID := parts[2]
 
-	var req struct {
-		Action         string `json:"action"` // start, stop, delete, launch, rename_node, update_node_domain, etc.
-		Name           string `json:"name"`
-		NewName        string `json:"new_name"`
-		CustomIPDomain string `json:"custom_ip_domain"`
-		Image          string `json:"image"`
-		Type           string `json:"type"`
-		RAMGB          int    `json:"ram_gb"`
-		CPUCores       int    `json:"cpu_cores"`
-		DiskGB         int    `json:"disk_gb"`
-		Autostart      bool   `json:"autostart"`
-		SSHKey         string `json:"ssh_key"`
-		TemplatePreset string `json:"template_preset"`
-		StoragePool    string `json:"storage_pool"`
-		Network        string `json:"network"`
-		Privileged     bool   `json:"privileged"`
-		Nesting        bool   `json:"nesting"`
-		CPUAllowance   string `json:"cpu_allowance"`
-		MemorySwap     bool   `json:"memory_swap"`
-		SnapName       string `json:"snap_name"`
-		SnapEnabled    bool   `json:"snap_enabled"`
-		SnapCron       string `json:"snap_cron"`
-		RetentionDays  int    `json:"retention_days"`
-		Confirm        string `json:"confirm"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	req, err := parseNodeActionRequest(r)
+	if err != nil {
 		http.Error(w, "Invalid body", http.StatusBadRequest)
 		return
 	}
@@ -985,6 +984,10 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 	// validate instance/snapshot names before passing to lxc (no arg injection)
 	if req.Name != "" && !lxd.ValidInstanceName(req.Name) {
 		http.Error(w, "invalid instance name", http.StatusBadRequest)
+		return
+	}
+	if req.Image != "" && !lxd.ValidImage(req.Image) {
+		http.Error(w, "invalid image", http.StatusBadRequest)
 		return
 	}
 	if req.SnapName != "" && !lxd.ValidInstanceName(req.SnapName) {
@@ -998,77 +1001,12 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("🎮 Action '%s' requested for LXD '%s' on Node '%s'", req.Action, req.Name, nodeID)
 
-	if req.Action == "rename_node" {
-		newName := strings.TrimSpace(req.NewName)
-		if newName == "" {
-			http.Error(w, "Nama baru tidak boleh kosong", http.StatusBadRequest)
-			return
-		}
-		if !validNodeName(newName) {
-			http.Error(w, "invalid node name", http.StatusBadRequest)
-			return
-		}
-		if err := s.db.UpdateNodeName(nodeID, newName); err != nil {
-			http.Error(w, "Gagal mengubah nama node: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		_ = s.db.LogAuditAction("RENAME_NODE", nodeID, fmt.Sprintf("Renamed node to '%s'", newName))
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Nama node berhasil diperbarui"})
-		return
-	}
-
-	if req.Action == "update_node_domain" {
-		customDomain := strings.TrimSpace(req.CustomIPDomain)
-		if err := s.db.UpdateNodeIPDomain(nodeID, customDomain); err != nil {
-			http.Error(w, "Gagal mengubah IP/Domain node: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		_ = s.db.LogAuditAction("UPDATE_NODE_DOMAIN", nodeID, fmt.Sprintf("Set custom IP/Domain to '%s'", customDomain))
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Domain/IP Custom node berhasil diperbarui"})
-		return
-	}
-	if req.Action == "delete_node" {
-		// Hard safety: never purge the master node.
-		if nodeID == "local-master" {
-			http.Error(w, "refusing to delete the local master node", http.StatusBadRequest)
-			return
-		}
-		// Require explicit server-side confirmation matching the node id.
-		if strings.TrimSpace(req.Confirm) != nodeID {
-			http.Error(w, "confirmation required: set confirm to the node id", http.StatusBadRequest)
-			return
-		}
-		log.Printf("🗑️ Request deleting Node '%s' and purging all its LXD containers...", nodeID)
-
-		// 1. Purge all LXD containers on the node; stop on first error.
-		purged := 0
-		if agent, ok := s.hub.GetAgent(nodeID); ok {
-			heartbeat, _ := agent.Snapshot()
-			for _, inst := range heartbeat.Instances {
-				if _, err := s.hub.SendRPC(nodeID, "delete", ws.RPCReqPayload{Name: inst.Name}, 15*time.Second); err != nil {
-					http.Error(w, fmt.Sprintf("failed to delete instance '%s': %v", inst.Name, err), http.StatusInternalServerError)
-					return
-				}
-				purged++
-			}
-		}
-
-		// 2. Remove Node entry from DB only after successful purge.
-		if err := s.db.DeleteNode(nodeID); err != nil {
-			http.Error(w, "Gagal menghapus node dari database: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		_ = s.db.LogAuditAction("DELETE_NODE", nodeID, fmt.Sprintf("Deleted worker node and purged %d containers", purged))
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Node dan seluruh LXD container di dalamnya berhasil dihapus"})
+	if s.handleNodeManagement(w, nodeID, req) {
 		return
 	}
 
 	if nodeID == "local-master" {
-		lxdClient := lxd.NewClient(s.cfg.LXDSocket)
+		lxdClient := s.clusterClient
 		var err error
 		switch req.Action {
 		case "start":
@@ -1247,7 +1185,117 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Dispatch to Remote Node via Agent RPC
+	s.dispatchRemoteNodeAction(w, r, nodeID, req)
+}
+
+// nodeActionRequest is the JSON body accepted by POST /api/nodes/{id}/action.
+type nodeActionRequest struct {
+	Action         string `json:"action"` // start, stop, delete, launch, rename_node, update_node_domain, etc.
+	Name           string `json:"name"`
+	NewName        string `json:"new_name"`
+	CustomIPDomain string `json:"custom_ip_domain"`
+	Image          string `json:"image"`
+	Type           string `json:"type"`
+	RAMGB          int    `json:"ram_gb"`
+	CPUCores       int    `json:"cpu_cores"`
+	DiskGB         int    `json:"disk_gb"`
+	Autostart      bool   `json:"autostart"`
+	SSHKey         string `json:"ssh_key"`
+	TemplatePreset string `json:"template_preset"`
+	StoragePool    string `json:"storage_pool"`
+	Network        string `json:"network"`
+	Privileged     bool   `json:"privileged"`
+	Nesting        bool   `json:"nesting"`
+	CPUAllowance   string `json:"cpu_allowance"`
+	MemorySwap     bool   `json:"memory_swap"`
+	SnapName       string `json:"snap_name"`
+	SnapEnabled    bool   `json:"snap_enabled"`
+	SnapCron       string `json:"snap_cron"`
+	RetentionDays  int    `json:"retention_days"`
+	Confirm        string `json:"confirm"`
+}
+
+func parseNodeActionRequest(r *http.Request) (nodeActionRequest, error) {
+	var req nodeActionRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	return req, err
+}
+
+// handleNodeManagement serves node-level actions (rename, IP/domain, delete).
+// It reports whether it handled the request.
+func (s *Server) handleNodeManagement(w http.ResponseWriter, nodeID string, req nodeActionRequest) bool {
+	switch req.Action {
+	case "rename_node":
+		newName := strings.TrimSpace(req.NewName)
+		if newName == "" {
+			http.Error(w, "Nama baru tidak boleh kosong", http.StatusBadRequest)
+			return true
+		}
+		if !validNodeName(newName) {
+			http.Error(w, "invalid node name", http.StatusBadRequest)
+			return true
+		}
+		if err := s.db.UpdateNodeName(nodeID, newName); err != nil {
+			http.Error(w, "Gagal mengubah nama node: "+err.Error(), http.StatusInternalServerError)
+			return true
+		}
+		_ = s.db.LogAuditAction("RENAME_NODE", nodeID, fmt.Sprintf("Renamed node to '%s'", newName))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Nama node berhasil diperbarui"})
+		return true
+	case "update_node_domain":
+		customDomain := strings.TrimSpace(req.CustomIPDomain)
+		if err := s.db.UpdateNodeIPDomain(nodeID, customDomain); err != nil {
+			http.Error(w, "Gagal mengubah IP/Domain node: "+err.Error(), http.StatusInternalServerError)
+			return true
+		}
+		_ = s.db.LogAuditAction("UPDATE_NODE_DOMAIN", nodeID, fmt.Sprintf("Set custom IP/Domain to '%s'", customDomain))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Domain/IP Custom node berhasil diperbarui"})
+		return true
+	case "delete_node":
+		// Hard safety: never purge the master node.
+		if nodeID == "local-master" {
+			http.Error(w, "refusing to delete the local master node", http.StatusBadRequest)
+			return true
+		}
+		// Require explicit server-side confirmation matching the node id.
+		if strings.TrimSpace(req.Confirm) != nodeID {
+			http.Error(w, "confirmation required: set confirm to the node id", http.StatusBadRequest)
+			return true
+		}
+		log.Printf("🗑️ Request deleting Node '%s' and purging all its LXD containers...", nodeID)
+
+		// 1. Purge all LXD containers on the node; stop on first error.
+		purged := 0
+		if agent, ok := s.hub.GetAgent(nodeID); ok {
+			heartbeat, _ := agent.Snapshot()
+			for _, inst := range heartbeat.Instances {
+				if _, err := s.hub.SendRPC(nodeID, "delete", ws.RPCReqPayload{Name: inst.Name}, 15*time.Second); err != nil {
+					http.Error(w, fmt.Sprintf("failed to delete instance '%s': %v", inst.Name, err), http.StatusInternalServerError)
+					return true
+				}
+				purged++
+			}
+		}
+
+		// 2. Remove Node entry from DB only after successful purge.
+		if err := s.db.DeleteNode(nodeID); err != nil {
+			http.Error(w, "Gagal menghapus node dari database: "+err.Error(), http.StatusInternalServerError)
+			return true
+		}
+		_ = s.db.LogAuditAction("DELETE_NODE", nodeID, fmt.Sprintf("Deleted worker node and purged %d containers", purged))
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "Node dan seluruh LXD container di dalamnya berhasil dihapus"})
+		return true
+	}
+	return false
+}
+
+// dispatchRemoteNodeAction forwards an action to a worker node through its
+// agent WebSocket. A launch can stream progress line-by-line to the browser.
+func (s *Server) dispatchRemoteNodeAction(w http.ResponseWriter, r *http.Request, nodeID string, req nodeActionRequest) {
 	payload := ws.RPCReqPayload{
 		Name:           req.Name,
 		Image:          req.Image,
@@ -1352,15 +1400,13 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetStoragePools(w http.ResponseWriter, r *http.Request) {
-	client := lxd.NewClient(s.cfg.LXDSocket)
-	pools, _ := client.ListStoragePools()
+	pools, _ := s.clusterClient.ListStoragePools()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(pools)
 }
 
 func (s *Server) handleGetNetworks(w http.ResponseWriter, r *http.Request) {
-	client := lxd.NewClient(s.cfg.LXDSocket)
-	nets, _ := client.ListNetworks()
+	nets, _ := s.clusterClient.ListNetworks()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(nets)
 }
@@ -1412,7 +1458,7 @@ func (s *Server) handleGetCompatibility(w http.ResponseWriter, r *http.Request) 
 		go func(idx int, node db.Node) {
 			defer wg.Done()
 			if node.ID == "local-master" || node.IsMaster {
-				rep := lxd.NewClient(s.cfg.LXDSocket).GetCompatibility()
+				rep := s.clusterClient.GetCompatibility()
 				rep.NodeID = node.ID
 				rep.NodeName = node.Name
 				results[idx] = rep

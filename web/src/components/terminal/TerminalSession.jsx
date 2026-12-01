@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
-import { Terminal } from 'xterm';
-import { FitAddon } from 'xterm-addon-fit';
-import 'xterm/css/xterm.css';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from '../../utils/api';
 
 export const TerminalSession = memo(function TerminalSession({ endpoint, background, foreground, cursor }) {

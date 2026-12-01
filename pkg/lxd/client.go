@@ -80,6 +80,7 @@ type Client struct {
 	SocketPath string
 	httpClient *http.Client
 	mu         sync.Mutex
+	lastCPU    cpuSample // previous /proc/stat reading for usage deltas
 }
 
 func NewClient(socketPath string) *Client {
@@ -134,6 +135,14 @@ func validName(s string) bool { return len(s) <= 63 && nameRe.MatchString(s) }
 
 // ValidInstanceName validates an LXD instance name before passing it to lxc.
 func ValidInstanceName(s string) bool { return validName(s) }
+
+// imageRe accepts remote aliases and fingerprints such as "ubuntu:24.04",
+// "images:debian/13" or "sha256:abc123" while rejecting shell metacharacters
+// and leading dashes (argument injection into lxc).
+var imageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._/@+-]*$`)
+
+// ValidImage reports whether s is a safe LXD image reference.
+func ValidImage(s string) bool { return len(s) <= 200 && imageRe.MatchString(s) }
 
 // ParseSSHKey validates a single authorized-key line and returns it normalized
 // (no trailing comment/newline) for safe injection into cloud-init / authorized_keys.
@@ -194,32 +203,28 @@ func (c *Client) IsAvailable() bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+// GetHostStats samples host telemetry without spawning subprocesses:// agents run this every 2 seconds and the previous nproc/free/df/uptime/uname
+// pipeline cost more CPU than the stats were worth. Command fallbacks remain
+// for hosts without the corresponding /proc or syscall data.
 func (c *Client) GetHostStats() HostStats {
-	hostname, _ := os.Hostname()
-
-	cores := 1
-	if out, err := runCmdOut("nproc"); err == nil {
-		if val, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && val > 0 {
-			cores = val
-		}
-	}
+	info := c.staticHostInfo()
 
 	var totalMB, usedMB int64
-	if out, err := runCmdOut("free", "-m"); err == nil {
-		lines := strings.Split(string(out), "\n")
-		for _, line := range lines {
-			if strings.HasPrefix(line, "Mem:") {
-				fields := strings.Fields(line)
-				if len(fields) >= 3 {
-					totalMB, _ = strconv.ParseInt(fields[1], 10, 64)
-					usedMB, _ = strconv.ParseInt(fields[2], 10, 64)
-				}
+	if total, used, ok := readMeminfo(); ok {
+		totalMB, usedMB = total, used
+	} else if out, err := runCmdOut("free", "-m"); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if fields := strings.Fields(line); len(fields) >= 3 && fields[0] == "Mem:" {
+				totalMB, _ = strconv.ParseInt(fields[1], 10, 64)
+				usedMB, _ = strconv.ParseInt(fields[2], 10, 64)
 			}
 		}
 	}
 
 	var storageTotalGB, storageUsedGB, storagePct float64
-	if out, err := runCmdOut("df", "-BG", "/"); err == nil {
+	if total, used, pct, ok := storageUsage("/"); ok {
+		storageTotalGB, storageUsedGB, storagePct = total, used, pct
+	} else if out, err := runCmdOut("df", "-BG", "/"); err == nil {
 		lines := strings.Split(string(out), "\n")
 		if len(lines) >= 2 {
 			fields := strings.Fields(lines[1])
@@ -235,53 +240,33 @@ func (c *Client) GetHostStats() HostStats {
 		}
 	}
 
-	uptimeStr := "0m"
-	if out, err := runCmdOut("uptime", "-p"); err == nil {
-		uptimeStr = strings.TrimPrefix(strings.TrimSpace(string(out)), "up ")
-	}
-
-	loadAvg := "0.00"
-	if out, err := runCmdOut("cat", "/proc/loadavg"); err == nil {
-		fields := strings.Fields(string(out))
-		if len(fields) >= 3 {
-			loadAvg = fmt.Sprintf("%s %s %s", fields[0], fields[1], fields[2])
+	uptimeStr, ok := readProcUptime()
+	if !ok {
+		if out, err := runCmdOut("uptime", "-p"); err == nil {
+			uptimeStr = strings.TrimPrefix(strings.TrimSpace(string(out)), "up ")
+		} else {
+			uptimeStr = "0m"
 		}
 	}
 
-	cpuPct := 0.0
-	if out, err := runCmdOut("sh", "-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'"); err == nil {
-		cpuPct, _ = strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	}
-
-	osName := "Linux"
-	if out, err := runCmdOut("sh", "-c", "grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '\"'"); err == nil && len(out) > 0 {
-		osName = strings.TrimSpace(string(out))
-	}
-
-	kernel := ""
-	if out, err := runCmdOut("uname", "-r"); err == nil {
-		kernel = strings.TrimSpace(string(out))
-	}
-
-	primaryIP := "127.0.0.1"
-	if out, err := runCmdOut("hostname", "-I"); err == nil {
-		fields := strings.Fields(string(out))
-		if len(fields) > 0 {
-			primaryIP = fields[0]
+	loadAvg := "0.00"
+	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
+		if parsed := parseProcLoadAvg(string(data)); parsed != "" {
+			loadAvg = parsed
 		}
 	}
 
 	netRx, netTx := getNetCounters()
 
 	return HostStats{
-		Hostname:        hostname,
-		IP:              primaryIP,
-		OS:              osName,
-		Kernel:          kernel,
+		Hostname:        info.hostname,
+		IP:              c.hostPrimaryIP(),
+		OS:              info.osName,
+		Kernel:          info.kernel,
 		Uptime:          uptimeStr,
 		LoadAvg:         loadAvg,
-		CPUCores:        cores,
-		CPUUsagePct:     cpuPct,
+		CPUCores:        info.cores,
+		CPUUsagePct:     c.cpuUsagePct(),
 		RAMTotalMB:      totalMB,
 		RAMUsedMB:       usedMB,
 		StorageTotalGB:  storageTotalGB,
@@ -290,6 +275,16 @@ func (c *Client) GetHostStats() HostStats {
 		NetRxBytes:      netRx,
 		NetTxBytes:      netTx,
 	}
+}
+
+// cpuUsageFromTop is the last resort when /proc/stat cannot be read.
+func (c *Client) cpuUsageFromTop() float64 {
+	out, err := runCmdOut("sh", "-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'")
+	if err != nil {
+		return 0
+	}
+	pct, _ := strconv.ParseFloat(strings.TrimSpace(out), 64)
+	return clampPercent(pct)
 }
 
 // getNetCounters sums receive/transmit byte counters across all non-loopback
@@ -330,11 +325,10 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		return c.listInstancesFallback()
 	}
 
-	resp, err := c.httpClient.Get("http://unix/1.0/instances?recursion=2")
+	body, err := c.getAPI("/1.0/instances?recursion=2")
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
 
 	var apiResp struct {
 		StatusCode int `json:"status_code"`
@@ -365,7 +359,7 @@ func (c *Client) ListInstances() ([]LXD, error) {
 		} `json:"metadata"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+	if err := json.Unmarshal(body, &apiResp); err != nil {
 		return nil, err
 	}
 
@@ -660,7 +654,7 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if image == "" {
 		image = "ubuntu:lts"
 	}
-	if strings.HasPrefix(image, "-") {
+	if !ValidImage(image) {
 		return fmt.Errorf("invalid image %q", image)
 	}
 	ramGB, cpuCores, diskGB := opts.RAMGB, opts.CPUCores, opts.DiskGB
@@ -904,9 +898,12 @@ type Snapshot struct {
 }
 
 type StoragePool struct {
-	Name   string `json:"name"`
-	Driver string `json:"driver"`
-	Used   string `json:"used"`
+	Name         string  `json:"name"`
+	Driver       string  `json:"driver"`
+	Status       string  `json:"status,omitempty"`
+	UsedBy       int     `json:"used_by"`                  // instances/volumes referencing the pool
+	SpaceTotalGB float64 `json:"space_total_gb,omitempty"` // 0 when LXD does not report it
+	SpaceUsedGB  float64 `json:"space_used_gb,omitempty"`
 }
 
 type LXDNetwork struct {
@@ -1118,7 +1115,18 @@ func (c *Client) UpdateInstanceConfig(name string, ramGB, cpuCores int, autostar
 	return nil
 }
 
+// ListStoragePools returns the host's LXD storage pools. It reads the REST
+// API when the socket is reachable and falls back to `lxc storage list`.
 func (c *Client) ListStoragePools() ([]StoragePool, error) {
+	if c.IsAvailable() {
+		if pools, err := c.listStoragePoolsREST(); err == nil {
+			return pools, nil
+		}
+	}
+	return c.listStoragePoolsFallback()
+}
+
+func (c *Client) listStoragePoolsFallback() ([]StoragePool, error) {
 	pools := []StoragePool{}
 	lxcBin := FindLXCBin()
 	out, err := runCmdOut(lxcBin, "storage", "list", "--format", "csv")
@@ -1132,14 +1140,24 @@ func (c *Client) ListStoragePools() ([]StoragePool, error) {
 			pools = append(pools, StoragePool{
 				Name:   strings.TrimSpace(parts[0]),
 				Driver: strings.TrimSpace(parts[1]),
-				Used:   "Active",
 			})
 		}
 	}
 	return pools, nil
 }
 
+// ListNetworks returns the host's LXD networks from the REST API when the
+// socket is reachable, falling back to `lxc network list`.
 func (c *Client) ListNetworks() ([]LXDNetwork, error) {
+	if c.IsAvailable() {
+		if nets, err := c.listNetworksREST(); err == nil {
+			return nets, nil
+		}
+	}
+	return c.listNetworksFallback()
+}
+
+func (c *Client) listNetworksFallback() ([]LXDNetwork, error) {
 	nets := []LXDNetwork{}
 	lxcBin := FindLXCBin()
 	out, err := runCmdOut(lxcBin, "network", "list", "--format", "csv")
@@ -1157,10 +1175,9 @@ func (c *Client) ListNetworks() ([]LXDNetwork, error) {
 				ipv4 = strings.TrimSpace(parts[3])
 			}
 			nets = append(nets, LXDNetwork{
-				Name:    name,
-				Type:    netType,
-				IPv4:    ipv4,
-				Managed: true,
+				Name: name,
+				Type: netType,
+				IPv4: ipv4,
 			})
 		}
 	}

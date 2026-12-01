@@ -68,6 +68,7 @@ If DNS works and APT still shows no candidate for `speedtest-cli`, check that th
 - Enable HTTPS for access outside a trusted network. A TLS-terminating reverse proxy must preserve the public `Host` and forward WebSocket upgrades. The browser sends the HTTPS origin when signing in, so the master can mark the cookie `Secure` behind that proxy.
 - The dashboard enforces Trusted Types in supporting browsers and sends CSP violations to `/api/csp-report`. The master limits report volume and logs the policy directive without logging URLs, snippets or other report fields. See `journalctl -u lxd-manager-master` for these messages. Reporting API delivery requires a trustworthy browser context such as HTTPS or localhost.
 - Instance CPU and network rates use two LXD counter samples shared through the cluster snapshot. A warm snapshot can show all four charts immediately. A newly started instance waits for a second valid sample. Instance charts share the dashboard WebSocket.
+- Host CPU usage is measured between two polls (from `/proc/stat` deltas), not since boot, so the dashboard reflects recent load. The first sample after startup shows the since-boot average until a second poll lands.
 
 ---
 

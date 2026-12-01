@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/creack/pty v1.1.24
 	github.com/gofiber/fiber/v3 v3.7.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	golang.org/x/crypto v0.59.0
 	modernc.org/sqlite v1.63.0
