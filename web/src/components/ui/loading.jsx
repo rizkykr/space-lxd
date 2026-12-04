@@ -1,5 +1,17 @@
+import { Loader2 } from 'lucide-react';
 import { Button, Card } from './primitives';
 import { useI18n } from '../../i18n';
+
+// BootSpinner covers the pre-router phase (auth status check) where the app
+// cannot know yet which layout to draw: a single centered spinner instead of
+// a full page skeleton that would be replaced wholesale a moment later.
+export function BootSpinner() {
+  const { t } = useI18n();
+  return <div role="status" aria-busy="true" data-boot-spinner className="grid min-h-dvh place-items-center">
+    <Loader2 aria-hidden="true" className="size-8 text-muted-foreground motion-safe:animate-spin" />
+    <span className="sr-only">{t('common.loading')}</span>
+  </div>;
+}
 
 export function Skeleton({ className = '' }) {
   return <span aria-hidden="true" className={`block rounded-md bg-muted motion-safe:animate-pulse ${className}`} />;

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createRootRoute, createRoute, createRouter, RouterProvider, Outlet, Navigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery } from './utils/queries';
-import { DataError, PageSkeleton } from './components/ui/loading';
+import { BootSpinner, DataError, PageSkeleton } from './components/ui/loading';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
 import { AuthLayout } from './components/layout/AuthLayout';
@@ -106,9 +106,10 @@ export default function App() {
     [setupRequired, user, handleLoginSuccess, handleLogout],
   );
 
-  if (authStatus.isPending || (!authStatus.data && authStatus.isError)) return (
+  if (authStatus.isPending) return <BootSpinner />;
+  if (!authStatus.data && authStatus.isError) return (
     <div className="mx-auto max-w-md p-5 pt-[15vh]">
-      {authStatus.isPending ? <PageSkeleton kind="auth" /> : <DataError retry={authStatus.refetch} />}
+      <DataError retry={authStatus.refetch} />
     </div>
   );
 
