@@ -1649,6 +1649,14 @@ func (s *Server) handleWSDashboard(w http.ResponseWriter, r *http.Request) {
 	defer closeOnSessionExpiry(r, conn)()
 	_ = conn.SetWriteDeadline(time.Time{}) // hijacked; not bound by http.Server.WriteTimeout
 	conn.SetReadLimit(ws.WSReadLimit)
+	// Push the cached snapshot before registering the connection: afterwards
+	// the broadcaster may write to it from another goroutine, and a fresh
+	// dashboard must not wait for the next 2s broadcast tick to show data.
+	if snapshot := s.getClusterSnapshot(); snapshot != nil {
+		if payload, err := json.Marshal(snapshot); err == nil {
+			_ = conn.WriteMessage(websocket.TextMessage, payload)
+		}
+	}
 	s.dashConns.Store(conn, true)
 	defer func() {
 		s.dashConns.Delete(conn)

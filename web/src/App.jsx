@@ -6,9 +6,9 @@ import { DataError, PageSkeleton } from './components/ui/loading';
 import { useI18n } from './i18n';
 import { useTheme } from './theme';
 import { AuthLayout } from './components/layout/AuthLayout';
+import { ProtectedLayout } from './components/layout/ProtectedLayout';
 import { AuthContext, useAuth } from './utils/authContext';
 
-const ProtectedLayout = lazy(() => import('./components/layout/ProtectedLayout'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
 const NodesPage = lazy(() => import('./pages/NodesPage'));
@@ -29,7 +29,9 @@ function AppLayout() {
   const { setupRequired, user } = useAuth();
   if (setupRequired) return <Navigate to="/setup" replace />;
   if (!user) return <Navigate to="/login" replace />;
-  return <Suspense fallback={<PageSkeleton kind="overview" />}><ProtectedLayout /></Suspense>;
+  // The shell is not lazy: every authenticated route needs it immediately,
+  // and a Suspense fallback here flashed a second skeleton on cold loads.
+  return <ProtectedLayout />;
 }
 
 function SetupRoute() {
