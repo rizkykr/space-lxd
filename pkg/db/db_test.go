@@ -1,6 +1,8 @@
 package db
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -30,6 +32,33 @@ func TestCreateAdminUserNoOverwrite(t *testing.T) {
 	// attacker password does not
 	if _, err := d.AuthenticateUser("admin", "attacker"); err == nil {
 		t.Fatal("attacker password must not work")
+	}
+}
+
+func TestCreateInitialAdminUserOnlyAllowsOneWinner(t *testing.T) {
+	d := newTestDB(t)
+	const attempts = 8
+	var wg sync.WaitGroup
+	results := make(chan error, attempts)
+	for i := range attempts {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := d.CreateInitialAdminUser(fmt.Sprintf("admin-%d", i), "goodpassword")
+			results <- err
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+
+	winners := 0
+	for err := range results {
+		if err == nil {
+			winners++
+		}
+	}
+	if winners != 1 || !d.HasUsers() {
+		t.Fatalf("got %d initial admin winners, want exactly one", winners)
 	}
 }
 

@@ -95,6 +95,23 @@ func TestOriginAllowed(t *testing.T) {
 	}
 }
 
+func TestCheckWSOriginRequiresBrowserOrigin(t *testing.T) {
+	s := &Server{}
+	for _, tt := range []struct {
+		path string
+		want bool
+	}{
+		{path: "/ws/agent", want: true},
+		{path: "/ws/dashboard", want: false},
+		{path: "/ws/terminal", want: false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://localhost"+tt.path, nil)
+		if got := s.checkWSOrigin(r); got != tt.want {
+			t.Errorf("checkWSOrigin(%s, no Origin) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
 func TestSecurityHeadersProtectPrivateAPIWithoutDisablingStaticCache(t *testing.T) {
 	s := &Server{}
 	handler := s.securityHeadersMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

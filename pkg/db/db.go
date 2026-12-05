@@ -205,6 +205,14 @@ func (db *DB) HasUsers() bool {
 }
 
 func (db *DB) CreateAdminUser(username, password string) (*User, error) {
+	return db.createAdminUser(username, password, false)
+}
+
+func (db *DB) CreateInitialAdminUser(username, password string) (*User, error) {
+	return db.createAdminUser(username, password, true)
+}
+
+func (db *DB) createAdminUser(username, password string, initial bool) (*User, error) {
 	if len(password) < MinPasswordLength {
 		return nil, fmt.Errorf("password must be at least %d characters", MinPasswordLength)
 	}
@@ -215,10 +223,23 @@ func (db *DB) CreateAdminUser(username, password string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	// No "update existing" fallback: never overwrite an existing user's password.
-	res, err := db.Exec("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)", username, string(hash), "admin")
+	query := "INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'admin')"
+	if initial {
+		query = `INSERT INTO users (username, password_hash, role)
+			SELECT ?, ?, 'admin' WHERE NOT EXISTS (SELECT 1 FROM users)`
+	}
+	res, err := db.Exec(query, username, string(hash))
 	if err != nil {
 		return nil, err
+	}
+	if initial {
+		count, err := res.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if count == 0 {
+			return nil, fmt.Errorf("setup already completed")
+		}
 	}
 	id, _ := res.LastInsertId()
 	_ = db.LogAuditAction("USER_SETUP", username, "Initial admin user created")

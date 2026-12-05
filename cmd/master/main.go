@@ -258,7 +258,7 @@ func initAdmin(dbPath string, output io.Writer) error {
 	}
 	username := "admin"
 	password := auth.GenerateRandomToken(24)
-	if _, err := database.CreateAdminUser(username, password); err != nil {
+	if _, err := database.CreateInitialAdminUser(username, password); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "Username: %s\nPassword: %s\n", username, password)
@@ -463,7 +463,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		masterPublic = strings.TrimRight(req.MasterPublic, "/")
 	}
 
-	_, err := s.db.CreateAdminUser(req.Username, req.Password)
+	_, err := s.db.CreateInitialAdminUser(req.Username, req.Password)
 	if err != nil {
 		http.Error(w, "Failed to create admin user: "+err.Error(), http.StatusBadRequest)
 		return
@@ -2135,7 +2135,7 @@ func (s *Server) handleSystemUpdate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) checkWSOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
-		return true // non-browser clients (agents) don't send Origin
+		return r.URL.Path == "/ws/agent" // agents are non-browser clients and don't send Origin
 	}
 	return s.originAllowed(origin, r)
 }
