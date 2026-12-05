@@ -33,13 +33,17 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
     ? `${rawCmd} --name "${safeName}"`
     : rawCmd;
 
+  const markCopied = () => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   const copyCmd = () => {
     if (!formattedCmd) return;
-    
+
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(formattedCmd).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        markCopied();
       }).catch(() => fallbackCopy(formattedCmd));
     } else {
       fallbackCopy(formattedCmd);
@@ -47,19 +51,21 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   };
 
   const fallbackCopy = (text) => {
-    const textArea = document.createElement("textarea");
-    textArea.value = text;
-    textArea.style.position = "fixed";
-    textArea.style.left = "-999999px";
-    document.body.appendChild(textArea);
-    textArea.focus();
+    const previousFocus = document.activeElement;
+    const textArea = Object.assign(document.createElement('textarea'), { value: text });
+    textArea.setAttribute('readonly', '');
+    textArea.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(textArea);
+    textArea.focus({ preventScroll: true });
     textArea.select();
     try {
-      document.execCommand('copy');
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {}
-    document.body.removeChild(textArea);
+      if (document.execCommand('copy')) {
+        markCopied();
+      }
+    } finally {
+      textArea.remove();
+      previousFocus?.focus({ preventScroll: true });
+    }
   };
 
   return (

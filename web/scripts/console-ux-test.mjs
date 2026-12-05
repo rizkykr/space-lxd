@@ -28,6 +28,11 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
       localStorage.setItem('lxd_token', 'fixture');
       localStorage.setItem('lxd_user', JSON.stringify({ username: 'admin' }));
     }
+    document.execCommand = command => {
+      if (command !== 'copy') return false;
+      window.__copiedText = document.querySelector('textarea[readonly]')?.value || document.activeElement?.value || getSelection()?.toString() || '';
+      return true;
+    };
   }, { auth, theme });
   if (auth) await page.context().addCookies([{ name: 'space_lxd_session', value: 'fixture', url: base, httpOnly: true, sameSite: 'Strict' }]);
   await page.routeWebSocket('**/ws/**', socket => assert.equal(new URL(socket.url()).searchParams.has('token'), false));
@@ -61,7 +66,7 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
       if (route.request().method() === 'DELETE') sshKeys.splice(sshKeys.findIndex(key => key.id === id), 1);
       return route.fulfill({ json: route.request().method() === 'GET' ? sshKeys : { status: 'ok' } });
     }
-    if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
+    if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', join_command: 'curl https://worker.test/join.sh | sudo bash -s -- --token fixture' } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
     const asset = url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js';
     return route.fulfill({
@@ -74,6 +79,14 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
 
 async function chooseEntitySection(page, section) {
   await page.getByRole('tab', { name: section, exact: typeof section === 'string' }).click();
+}
+
+async function assertBottomSheet(page, dialog) {
+  await dialog.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
+  const box = await dialog.evaluate(el => el.getBoundingClientRect().toJSON());
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert.ok(Math.abs(box.x) < 1 && Math.abs(box.width - viewport.width) < 2, 'mobile dialog spans the screen width');
+  assert.ok(Math.abs(box.bottom - viewport.height) < 2, 'mobile dialog is attached to the bottom edge');
 }
 
 try {
@@ -144,9 +157,24 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   const wizard = mobile.getByRole('dialog', { name: 'Create LXD Container Wizard' });
   await wizard.waitFor();
   assert.equal(await wizard.evaluate(el => el.matches(':modal')), true);
+  assert.notEqual(await wizard.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'wizard keeps its dialog surface after native dialog reset');
   await wizard.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
-  await mobile.mouse.click(1, 200);
+  await assertBottomSheet(mobile, wizard);
+  const wizardBox = await wizard.boundingBox();
+  await wizard.evaluate(el => {
+    window.__dialogClosingBox = null;
+    const observer = new MutationObserver(() => {
+      if (!el.hasAttribute('data-closing')) return;
+      const { x, y } = el.getBoundingClientRect();
+      window.__dialogClosingBox = { x, y };
+      observer.disconnect();
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ['data-closing'] });
+  });
+  await mobile.mouse.click(1, 10);
   await wizard.waitFor({ state: 'hidden' });
+  const closingBox = await mobile.evaluate(() => window.__dialogClosingBox);
+  assert.ok(closingBox && Math.abs(closingBox.x - wizardBox.x) < 1 && closingBox.y >= wizardBox.y - 1, 'closing sheet stays anchored instead of jumping to the viewport corner');
   await mobile.getByRole('button', { name: 'Create instance' }).click();
   await wizard.waitFor();
   assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true);
@@ -172,6 +200,10 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
   await joinDialog.waitFor();
   assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
+  await assertBottomSheet(mobile, joinDialog);
+  await joinDialog.getByRole('button', { name: 'Copy Join Command' }).click();
+  await joinDialog.getByText('Copied to Clipboard!', { exact: true }).waitFor();
+  assert.equal(await mobile.evaluate(() => window.__copiedText), 'curl https://worker.test/join.sh | sudo bash -s -- --token fixture');
   const joiningNodes = structuredClone(sample);
   joiningNodes.push({ id: 'worker-pending', name: 'Worker Pending', status: 'offline', ip: '10.0.0.14', instances: [] });
   dashboardSockets.get(mobile).send(JSON.stringify(joiningNodes));
@@ -208,6 +240,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await mobile.keyboard.press('ArrowDown');
   await mobile.getByRole('menuitem', { name: 'Logout Account' }).waitFor();
   await mobile.keyboard.press('Escape');
+  await mobile.getByRole('menuitem', { name: 'Logout Account' }).waitFor({ state: 'hidden' });
   assert.equal(await account.evaluate(el => el === document.activeElement), true);
   await account.click();
   await mobile.getByRole('menuitemradio', { name: 'Light Mode' }).click();

@@ -1,6 +1,15 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from './primitives';
 
+function requestDialogClose(dialog) {
+  if (!dialog?.open || dialog.dataset.busy === 'true' || dialog.hasAttribute('data-closing')) return;
+  dialog.setAttribute('data-closing', '');
+  const transitions = dialog.getAnimations().filter(animation => ['opacity', 'translate'].includes(animation.transitionProperty));
+  void Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
+    if (dialog.isConnected && dialog.open && dialog.hasAttribute('data-closing')) dialog.close();
+  });
+}
+
 export function NativeDialog({ children, className = '', onClose, busy = false, lightDismiss = true, returnFocus, ...props }) {
   const ref = useRef(null);
   const outsidePress = useRef(false);
@@ -25,8 +34,12 @@ export function NativeDialog({ children, className = '', onClose, busy = false, 
     {...props}
     ref={ref}
     className={`native-dialog ${className}`}
-    closedby={busy ? 'none' : lightDismiss ? 'any' : 'closerequest'}
-    onCancel={event => { if (busy) event.preventDefault(); }}
+    data-busy={busy ? 'true' : undefined}
+    closedby={busy ? 'none' : 'closerequest'}
+    onCancel={event => {
+      event.preventDefault();
+      requestDialogClose(event.currentTarget);
+    }}
     onClose={event => {
       const dialog = event.currentTarget;
       if (dialog.open) return;
@@ -42,13 +55,14 @@ export function NativeDialog({ children, className = '', onClose, busy = false, 
     }}
     onPointerDownCapture={event => { outsidePress.current = event.isPrimary && isBackdrop(event); }}
     onClick={event => {
-      if (lightDismiss && !busy && !('closedBy' in event.currentTarget) && outsidePress.current && isBackdrop(event)) {
-        event.currentTarget.close();
+      if (lightDismiss && !busy && outsidePress.current && isBackdrop(event)) {
+        outsidePress.current = false;
+        requestDialogClose(event.currentTarget);
       }
     }}
   >{children}</dialog>;
 }
 
 export function DialogClose(props) {
-  return <Button {...props} type="button" onClick={event => event.currentTarget.closest('dialog')?.close()} />;
+  return <Button {...props} type="button" onClick={event => requestDialogClose(event.currentTarget.closest('dialog'))} />;
 }
