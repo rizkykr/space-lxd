@@ -64,7 +64,7 @@ export const id = {
   'nav.monitoring': 'Monitoring Realtime',
   'nav.nodes': 'Node Server',
   'nav.security': 'Manajemen & Keamanan',
-  'nav.templates': 'SSH Keys & Presets',
+  'nav.sshKeys': 'SSH Keys',
   'nav.logs': 'Audit & Log Event',
   'nav.system': 'Sistem & Admin',
   'nav.profile': 'Profil Admin',
@@ -442,9 +442,8 @@ export const id = {
   'logs.empty': 'Belum ada data audit log tercatat.',
 
   // SSH keys
-  'keys.title': 'SSH Keys & Preset Cloud-Init',
-  'keys.subtitle': 'Kelola kunci SSH publik untuk login otomatis dan template bootstrap LXD',
-  'keys.manage': 'Kelola SSH Public Keys',
+  'keys.title': 'SSH Public Keys',
+  'keys.subtitle': 'Kelola public key yang dapat digunakan saat membuat instance',
   'keys.labelName': 'Nama Label Key',
   'keys.publicKey': 'Public Key (ssh-rsa / ssh-ed25519)',
   'keys.keyPlaceholder': 'ssh-ed25519 AAAA...',
@@ -452,7 +451,6 @@ export const id = {
   'keys.registered': 'Key Terdaftar ({n})',
   'keys.noKeys': 'Belum ada SSH Key tersimpan.',
   'keys.registeredBadge': 'Terdaftar',
-  'keys.templates': 'Template Bootstrap Cloud-Init',
   'keys.added': "SSH Public Key '{name}' berhasil ditambahkan!",
 
   // Confirm dialog

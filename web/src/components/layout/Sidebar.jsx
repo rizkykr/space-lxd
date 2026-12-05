@@ -9,7 +9,7 @@ const groups = [
     ['/monitoring', 'nav.monitoring', Activity],
   ]],
   ['nav.security', [
-    ['/templates', 'nav.templates', KeyRound],
+    ['/ssh-keys', 'nav.sshKeys', KeyRound],
     ['/logs', 'nav.logs', ListChecks],
   ]],
   ['nav.system', [

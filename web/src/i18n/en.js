@@ -64,7 +64,7 @@ export const en = {
   'nav.monitoring': 'Realtime Monitoring',
   'nav.nodes': 'Node Servers',
   'nav.security': 'Management & Security',
-  'nav.templates': 'SSH Keys & Presets',
+  'nav.sshKeys': 'SSH Keys',
   'nav.logs': 'Audit & Event Logs',
   'nav.system': 'System & Admin',
   'nav.profile': 'Admin Profile',
@@ -442,9 +442,8 @@ export const en = {
   'logs.empty': 'No audit log data recorded yet.',
 
   // SSH keys
-  'keys.title': 'SSH Keys & Cloud-Init Presets',
-  'keys.subtitle': 'Manage SSH public keys for automatic login and LXD bootstrap templates',
-  'keys.manage': 'Manage User SSH Public Keys',
+  'keys.title': 'SSH Public Keys',
+  'keys.subtitle': 'Manage public keys available during instance creation',
   'keys.labelName': 'Key Label Name',
   'keys.publicKey': 'Public Key (ssh-rsa / ssh-ed25519)',
   'keys.keyPlaceholder': 'ssh-ed25519 AAAA...',
@@ -452,7 +451,6 @@ export const en = {
   'keys.registered': 'Registered Keys ({n})',
   'keys.noKeys': 'No SSH keys stored yet.',
   'keys.registeredBadge': 'Registered',
-  'keys.templates': 'Cloud-Init Bootstrap Templates',
   'keys.added': "SSH Public Key '{name}' added!",
 
   // Confirm dialog

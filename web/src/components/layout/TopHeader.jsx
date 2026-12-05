@@ -119,7 +119,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
     if (p === '/nodes') return t('nav.nodes');
     if (p.startsWith('/nodes/')) return t('nav.nodes');
     if (p.startsWith('/lxds/')) return 'LXD Container';
-    if (p === '/templates') return t('nav.templates');
+    if (p === '/ssh-keys') return t('nav.sshKeys');
     if (p === '/logs') return t('nav.logs');
     if (p === '/profile') return t('nav.profile');
     if (p === '/settings') return t('nav.settings');

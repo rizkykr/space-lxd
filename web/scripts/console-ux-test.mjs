@@ -78,7 +78,7 @@ try {
   await desktop.getByRole('link', { name: 'db-stage' }).click();
   await desktop.waitForURL('**/lxds/local-master/db-stage');
   await desktop.getByRole('heading', { name: 'db-stage' }).waitFor();
-  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
+  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/ssh-keys', '/logs', '/settings', '/profile']) {
     await desktop.goto(base + route);
     await desktop.locator('main h1').waitFor();
     assert.equal(await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
@@ -166,7 +166,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
   await mobile.mouse.click(1, 200);
   await joinDialog.waitFor({ state: 'hidden' });
-  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/templates', '/logs', '/settings', '/profile']) {
+  for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/ssh-keys', '/logs', '/settings', '/profile']) {
     await mobile.goto(base + route);
     await mobile.locator('main h1').waitFor();
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
@@ -406,10 +406,10 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.getByRole('heading', { name: 'Global Timezone Configuration' }).waitFor();
     await assertFits(page, 'timezone settings');
 
-    await page.goto(base + '/templates');
-    await page.getByRole('button', { name: 'Cloud-Init Bootstrap Templates' }).click();
-    await page.getByRole('heading', { name: 'Cloud-Init Bootstrap Templates' }).waitFor();
-    await assertFits(page, 'template catalog');
+    await page.goto(base + '/ssh-keys');
+    await page.getByRole('heading', { name: 'SSH Public Keys' }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Cloud-Init Bootstrap Templates' }).count(), 0);
+    await assertFits(page, 'SSH keys');
 
     await page.goto(base + '/logs');
     await page.getByRole('table').getByRole('rowheader', { name: 'web-prod' }).waitFor();
@@ -657,7 +657,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.getByText('Change Account Password', { exact: true }).click();
     await page.locator('#old_password').waitFor();
 
-    await page.goto(base + '/templates');
+    await page.goto(base + '/ssh-keys');
     await page.getByText('Add Public Key', { exact: true }).first().waitFor();
     await page.locator('#ssh-key-name').waitFor({ state: 'hidden' });
     await page.locator('summary').filter({ hasText: 'Add Public Key' }).click();

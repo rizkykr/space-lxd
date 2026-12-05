@@ -21,6 +21,18 @@ func TestValidName(t *testing.T) {
 	}
 }
 
+func TestNormalizeTemplatePreset(t *testing.T) {
+	for preset, want := range map[string]string{"": "none", "none": "none", "docker": "docker", "nginx": "nginx", "nodejs": "nodejs", "python": "python"} {
+		got, err := normalizeTemplatePreset(preset)
+		if err != nil || got != want {
+			t.Errorf("normalizeTemplatePreset(%q) = %q, %v; want %q", preset, got, err, want)
+		}
+	}
+	if _, err := normalizeTemplatePreset("curl-payload"); err == nil {
+		t.Fatal("unknown template preset was accepted")
+	}
+}
+
 func stringsRepeat(s string, n int) string {
 	out := ""
 	for i := 0; i < n; i++ {

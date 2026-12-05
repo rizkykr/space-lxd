@@ -16,7 +16,7 @@ const PASS = 'SmokeTest!123';
 
 const ROUTES = [
   '/', '/monitoring', '/nodes', '/nodes/node-1', '/logs', '/profile',
-  '/settings', '/templates', '/lxds/node-1/demo',
+  '/settings', '/ssh-keys', '/lxds/node-1/demo',
 ];
 
 const browser = await chromium.launch({ args: ['--short-reporting-delay'] });

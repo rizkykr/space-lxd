@@ -319,7 +319,6 @@ button [data-icon] { width: 16px; height: 16px; flex: none; }
 .workspace-event-content > div { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .workspace-event-content > p { color: hsl(var(--muted-foreground)); font-size: .875rem; overflow-wrap: anywhere; }
 .workspace-event-content h2 { overflow-wrap: anywhere; font-weight: 720; }
-.workspace-template-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(100%, 13rem),1fr)); }
 .workspace-account { display: flex; align-items: center; gap: .65rem; }
 .workspace-account .console-avatar { display: grid; }
 .workspace-account h2 { overflow-wrap: anywhere; }

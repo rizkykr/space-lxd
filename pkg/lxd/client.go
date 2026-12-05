@@ -657,9 +657,13 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	if !ValidImage(image) {
 		return fmt.Errorf("invalid image %q", image)
 	}
+	templatePreset, err := normalizeTemplatePreset(opts.TemplatePreset)
+	if err != nil {
+		return err
+	}
 	ramGB, cpuCores, diskGB := opts.RAMGB, opts.CPUCores, opts.DiskGB
 	autostart := opts.Autostart
-	sshKey, templatePreset := opts.SSHKey, opts.TemplatePreset
+	sshKey := opts.SSHKey
 
 	isVM := instType == "virtual-machine"
 	if isVM {
@@ -667,6 +671,11 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		opts.Nesting = false
 	} else if templatePreset == "docker" || templatePreset == "nodejs" {
 		opts.Nesting = true
+	}
+	if templatePreset == "docker" || templatePreset == "nodejs" {
+		if reason := c.GetCompatibility().Capabilities.BlockedTemplates[templatePreset]; reason != "" {
+			return fmt.Errorf("template_preset %q is not supported on this host: %s", templatePreset, reason)
+		}
 	}
 
 	if !isVM && !opts.Privileged {
@@ -783,7 +792,7 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		if logFn != nil {
 			logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
 		}
-		c.postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ)
+		c.postLaunchSetup(name, cleanSSHKey, nodeTZ)
 		return nil
 	}
 	lastOut := strings.TrimSpace(string(out))
@@ -840,7 +849,7 @@ func ExplainLaunchFailure(message string) string {
 		" Jika node berjalan di CT Proxmox, periksa juga delegasi UID/GID dari host Proxmox atau gunakan node LXD di VM Proxmox."
 }
 
-func (c *Client) postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ string) {
+func (c *Client) postLaunchSetup(name, cleanSSHKey, nodeTZ string) {
 	lxcBin := FindLXCBin()
 	go func() {
 		time.Sleep(2 * time.Second)
@@ -862,23 +871,16 @@ func (c *Client) postLaunchSetup(name, cleanSSHKey, templatePreset, nodeTZ strin
 		}
 	}()
 
-	var postRunCmd string
-	switch templatePreset {
-	case "docker":
-		postRunCmd = "curl -fsSL https://get.docker.com | sh && apt-get update && apt-get install -y docker-compose-plugin"
-	case "nginx":
-		postRunCmd = "apt-get update && apt-get install -y nginx"
-	case "nodejs":
-		postRunCmd = "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs git && npm install -g pm2"
-	case "python":
-		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv && python3 -m pip install --break-system-packages fastapi uvicorn"
-	}
+}
 
-	if postRunCmd != "" {
-		go func() {
-			time.Sleep(5 * time.Second)
-			_ = runCmdRun(lxcBin, "exec", name, "--", "sh", "-c", postRunCmd)
-		}()
+func normalizeTemplatePreset(preset string) (string, error) {
+	switch preset {
+	case "", "none":
+		return "none", nil
+	case "docker", "nginx", "nodejs", "python":
+		return preset, nil
+	default:
+		return "", fmt.Errorf("invalid template_preset %q", preset)
 	}
 }
 
