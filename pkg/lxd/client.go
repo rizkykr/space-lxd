@@ -789,8 +789,20 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	defer cancel()
 	out, err := exec.CommandContext(ctx, lxcBin, args...).CombinedOutput()
 	if err == nil {
+		if templatePreset != "none" {
+			if logFn != nil {
+				logFn(fmt.Sprintf("⏳ Menunggu Cloud-Init menyelesaikan template %s...", templatePreset))
+			}
+			if err := waitForTemplateSetup(name, templatePreset, logFn); err != nil {
+				return fmt.Errorf("instance %q sudah berjalan, tetapi template %q belum siap: %w", name, templatePreset, err)
+			}
+		}
 		if logFn != nil {
-			logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
+			if templatePreset == "none" {
+				logFn(fmt.Sprintf("✅ Instance '%s' berhasil dibuat dan diluncurkan!", name))
+			} else {
+				logFn(fmt.Sprintf("✅ Instance '%s' dan template %s sudah siap.", name, templatePreset))
+			}
 		}
 		c.postLaunchSetup(name, cleanSSHKey, nodeTZ)
 		return nil
@@ -811,6 +823,90 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	}
 	// Honest failure: never fabricate a "simulation mode" success.
 	return fmt.Errorf("Gagal launch LXD '%s': %s", name, ExplainLaunchFailure(lastOut))
+}
+
+const templateSetupTimeout = 10 * time.Minute
+
+func waitForTemplateSetup(name, preset string, logFn func(string)) error {
+	check := templateReadinessCheck(preset)
+	if check == "" {
+		return fmt.Errorf("no readiness check for template %q", preset)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), templateSetupTimeout)
+	defer cancel()
+
+	statusLogAt := time.Now().Add(30 * time.Second)
+	for {
+		cmd := exec.CommandContext(ctx, FindLXCBin(), "exec", name, "--", "cloud-init", "status")
+		out, err := cmd.CombinedOutput()
+		status := cloudInitState(string(out))
+		if ctx.Err() != nil {
+			return fmt.Errorf("timeout menunggu Cloud-Init: %w", ctx.Err())
+		}
+		if err == nil && status == "done" {
+			break
+		}
+		if status == "error" || status == "unknown" || (err != nil && status != "not run" && status != "running") {
+			return fmt.Errorf("Cloud-Init gagal: %s", strings.TrimSpace(string(out)))
+		}
+		if logFn != nil && time.Now().After(statusLogAt) {
+			logFn(fmt.Sprintf("⏳ Cloud-Init masih memasang template %s...", preset))
+			statusLogAt = time.Now().Add(30 * time.Second)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("timeout menunggu Cloud-Init: %w", ctx.Err())
+		case <-time.After(5 * time.Second):
+		}
+	}
+
+	if logFn != nil {
+		logFn(fmt.Sprintf("🔎 Memverifikasi layanan template %s...", preset))
+	}
+	readyBy := time.NewTimer(45 * time.Second)
+	defer readyBy.Stop()
+	for {
+		probeCtx, stopProbe := context.WithTimeout(ctx, 15*time.Second)
+		cmd := exec.CommandContext(probeCtx, FindLXCBin(), "exec", name, "--", "sh", "-c", check)
+		out, err := cmd.CombinedOutput()
+		stopProbe()
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("timeout memverifikasi template %q: %s", preset, strings.TrimSpace(string(out)))
+		case <-readyBy.C:
+			return fmt.Errorf("template %q belum siap: %s", preset, strings.TrimSpace(string(out)))
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func cloudInitState(output string) string {
+	output = strings.ToLower(output)
+	for _, state := range []string{"done", "error", "not run", "running"} {
+		if strings.Contains(output, "status: "+state) {
+			return state
+		}
+	}
+	return "unknown"
+}
+
+func templateReadinessCheck(preset string) string {
+	switch preset {
+	case "docker":
+		return "command -v docker >/dev/null || { echo 'docker is missing'; exit 1; }; docker compose version >/dev/null || { echo 'Docker Compose plugin is missing'; exit 1; }; systemctl is-active --quiet docker || { echo 'docker service is not active'; exit 1; }"
+	case "nginx":
+		return "command -v nginx >/dev/null || { echo 'nginx is missing'; exit 1; }; systemctl is-active --quiet nginx || { echo 'nginx service is not active'; exit 1; }"
+	case "nodejs":
+		return "command -v node >/dev/null || { echo 'node is missing'; exit 1; }; command -v npm >/dev/null || { echo 'npm is missing'; exit 1; }; command -v pm2 >/dev/null || { echo 'pm2 is missing'; exit 1; }"
+	case "python":
+		return "python3 -c 'import fastapi, uvicorn'"
+	default:
+		return ""
+	}
 }
 
 func instanceLaunchConfig(opts LaunchOptions, nodeTZ string) []string {

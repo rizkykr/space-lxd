@@ -405,6 +405,40 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 			ReqID:  msg.ReqID,
 			Action: msg.Action,
 		}
+		if msg.Action == "launch" {
+			go func() {
+				ramGB, cpuCores := req.RAMGB, req.CPUCores
+				if ramGB == 0 {
+					ramGB = 2
+				}
+				if cpuCores == 0 {
+					cpuCores = 2
+				}
+				img, instType := req.Image, req.Type
+				if img == "" {
+					img = "ubuntu:lts"
+				}
+				if instType == "" {
+					instType = "container"
+				}
+				err := lxdClient.LaunchInstance(lxd.LaunchOptions{
+					Name: req.Name, Image: img, Type: instType, RAMGB: ramGB, CPUCores: cpuCores,
+					DiskGB: req.DiskGB, Autostart: req.Autostart, SSHKey: req.SSHKey,
+					TemplatePreset: req.TemplatePreset, StoragePool: req.StoragePool, Network: req.Network,
+					Privileged: req.Privileged, Nesting: req.Nesting, CPUAllowance: req.CPUAllowance,
+					MemorySwap: req.MemorySwap,
+				})
+				if err != nil {
+					respMsg.Error = err.Error()
+				} else {
+					respMsg.Payload = json.RawMessage(`{"status":"ok"}`)
+				}
+				wsMu.Lock()
+				_ = conn.WriteJSON(respMsg)
+				wsMu.Unlock()
+			}()
+			return
+		}
 
 		if msg.Action == "benchmark" {
 			go func() {
@@ -445,40 +479,6 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 				respPayload, _ := json.Marshal(snapData)
 				respMsg.Payload = respPayload
 			}
-		case "launch":
-			ramGB := req.RAMGB
-			if ramGB == 0 {
-				ramGB = 2
-			}
-			cpuCores := req.CPUCores
-			if cpuCores == 0 {
-				cpuCores = 2
-			}
-			img := req.Image
-			if img == "" {
-				img = "ubuntu:lts"
-			}
-			instType := req.Type
-			if instType == "" {
-				instType = "container"
-			}
-			err = lxdClient.LaunchInstance(lxd.LaunchOptions{
-				Name:           req.Name,
-				Image:          img,
-				Type:           instType,
-				RAMGB:          ramGB,
-				CPUCores:       cpuCores,
-				DiskGB:         req.DiskGB,
-				Autostart:      req.Autostart,
-				SSHKey:         req.SSHKey,
-				TemplatePreset: req.TemplatePreset,
-				StoragePool:    req.StoragePool,
-				Network:        req.Network,
-				Privileged:     req.Privileged,
-				Nesting:        req.Nesting,
-				CPUAllowance:   req.CPUAllowance,
-				MemorySwap:     req.MemorySwap,
-			})
 		case "get_hardware":
 			log.Printf("🖥️ [Agent] Gathering hardware info for node '%s'...", msg.NodeID)
 			hw := bench.GetHardwareInfo()

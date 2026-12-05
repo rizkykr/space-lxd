@@ -1014,6 +1014,9 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid instance name", http.StatusBadRequest)
 		return
 	}
+	if req.Action == "launch" {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	}
 
 	log.Printf("🎮 Action '%s' requested for LXD '%s' on Node '%s'", req.Action, req.Name, nodeID)
 
@@ -1164,7 +1167,11 @@ func (s *Server) handleNodeAction(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				_ = s.db.LogAuditAction("LAUNCH_LXD", req.Name, fmt.Sprintf("Launched LXD %s '%s' on Master (Image: %s, RAM: %dGB)", instType, req.Name, img, ramGB))
-				logFn(fmt.Sprintf("✅ SUCCESS: LXD container '%s' successfully created!", req.Name))
+				if req.TemplatePreset != "" && req.TemplatePreset != "none" {
+					logFn(fmt.Sprintf("✅ SUCCESS: Instance '%s' dan template %s terverifikasi siap.", req.Name, req.TemplatePreset))
+				} else {
+					logFn(fmt.Sprintf("✅ SUCCESS: LXD container '%s' successfully created!", req.Name))
+				}
 				return
 			}
 
@@ -1335,7 +1342,7 @@ func (s *Server) dispatchRemoteNodeAction(w http.ResponseWriter, r *http.Request
 	}
 	rpcTimeout := 30 * time.Second
 	if req.Action == "launch" {
-		rpcTimeout = 5 * time.Minute
+		rpcTimeout = 16 * time.Minute
 	}
 	if req.Action == "benchmark" {
 		rpcTimeout = 40 * time.Second
@@ -1357,8 +1364,35 @@ func (s *Server) dispatchRemoteNodeAction(w http.ResponseWriter, r *http.Request
 
 		logFn(fmt.Sprintf("📡 Mengirim instruksi RPC Launch ke Worker Node '%s'...", nodeID))
 		logFn(fmt.Sprintf("📦 Menyiapkan LXD %s '%s' (Image: %s, RAM: %dGB, Cores: %d)...", req.Type, req.Name, req.Image, req.RAMGB, req.CPUCores))
+		if req.TemplatePreset != "" && req.TemplatePreset != "none" {
+			logFn(fmt.Sprintf("⏳ Menunggu Cloud-Init menyelesaikan template %s dan memverifikasi layanannya...", req.TemplatePreset))
+		}
 
-		resp, err := s.hub.SendRPC(nodeID, req.Action, payload, rpcTimeout)
+		type launchResult struct {
+			resp *ws.WSMessage
+			err  error
+		}
+		result := make(chan launchResult, 1)
+		go func() {
+			resp, err := s.hub.SendRPC(nodeID, req.Action, payload, rpcTimeout)
+			result <- launchResult{resp: resp, err: err}
+		}()
+		progress := time.NewTicker(30 * time.Second)
+		defer progress.Stop()
+		var resp *ws.WSMessage
+		var err error
+		waiting := true
+		for waiting {
+			select {
+			case completed := <-result:
+				resp, err = completed.resp, completed.err
+				waiting = false
+			case <-progress.C:
+				if req.TemplatePreset != "" && req.TemplatePreset != "none" {
+					logFn(fmt.Sprintf("⏳ Worker masih memasang dan memverifikasi template %s...", req.TemplatePreset))
+				}
+			}
+		}
 		if err != nil {
 			logFn(fmt.Sprintf("❌ Error RPC Agent: %s", err.Error()))
 			return
@@ -1369,8 +1403,11 @@ func (s *Server) dispatchRemoteNodeAction(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		logFn("⚙️ Mengkonfigurasi parameter resource & Cloud-Init...")
-		logFn(fmt.Sprintf("✅ SUCCESS: LXD container '%s' successfully created on Worker Node!", req.Name))
+		if req.TemplatePreset != "" && req.TemplatePreset != "none" {
+			logFn(fmt.Sprintf("✅ SUCCESS: Instance '%s' dan template %s terverifikasi siap di Worker Node.", req.Name, req.TemplatePreset))
+		} else {
+			logFn(fmt.Sprintf("✅ SUCCESS: LXD container '%s' successfully created on Worker Node!", req.Name))
+		}
 		_ = s.db.LogAuditAction("LAUNCH_LXD", req.Name, fmt.Sprintf("Launched LXD '%s' on Worker Node '%s'", req.Name, nodeID))
 		return
 	}

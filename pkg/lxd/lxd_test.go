@@ -33,6 +33,40 @@ func TestNormalizeTemplatePreset(t *testing.T) {
 	}
 }
 
+func TestTemplateReadinessCheck(t *testing.T) {
+	checks := map[string][]string{
+		"docker": {"command -v docker", "docker compose version", "systemctl is-active"},
+		"nginx":  {"command -v nginx", "systemctl is-active"},
+		"nodejs": {"command -v node", "command -v npm", "command -v pm2"},
+		"python": {"import fastapi, uvicorn"},
+	}
+	for preset, required := range checks {
+		check := templateReadinessCheck(preset)
+		for _, part := range required {
+			if !strings.Contains(check, part) {
+				t.Errorf("readiness check for %s missing %q: %s", preset, part, check)
+			}
+		}
+	}
+	if templateReadinessCheck("custom") != "" {
+		t.Fatal("unsupported templates must not receive a readiness check")
+	}
+}
+
+func TestCloudInitState(t *testing.T) {
+	for output, want := range map[string]string{
+		"status: done":    "done",
+		"status: running": "running",
+		"status: not run": "not run",
+		"status: error":   "error",
+		"unexpected":      "unknown",
+	} {
+		if got := cloudInitState(output); got != want {
+			t.Errorf("cloudInitState(%q) = %q, want %q", output, got, want)
+		}
+	}
+}
+
 func stringsRepeat(s string, n int) string {
 	out := ""
 	for i := 0; i < n; i++ {
