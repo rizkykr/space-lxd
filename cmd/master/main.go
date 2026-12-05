@@ -1545,6 +1545,29 @@ func (s *Server) handleSSHKeys(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 		return
 	}
+	if r.Method == "PUT" {
+		id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+		var req struct {
+			Name      string `json:"name"`
+			PublicKey string `json:"public_key"`
+		}
+		if err != nil || id <= 0 || json.NewDecoder(r.Body).Decode(&req) != nil || req.Name == "" || req.PublicKey == "" {
+			http.Error(w, "Invalid id, name or public key", http.StatusBadRequest)
+			return
+		}
+		normalized, err := lxd.ParseSSHKey(req.PublicKey)
+		if err != nil {
+			http.Error(w, "invalid public key: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := s.db.UpdateSSHKey(id, req.Name, normalized); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		return
+	}
 	if r.Method == "POST" {
 		var req struct {
 			Name      string `json:"name"`

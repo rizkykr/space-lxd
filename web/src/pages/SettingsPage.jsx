@@ -88,39 +88,37 @@ export function SettingsPage() {
         <p className="console-page-description">{t('settings.subtitle')}</p>
       </div>
 
-      {/* Domain Match Warning Banner */}
-      {activeTab === 'system' && !isDomainMatching && (
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm flex items-start gap-3 shadow-md">
-          <AlertTriangle className="size-5 shrink-0 text-amber-400 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-bold text-amber-800 dark:text-amber-200">⚠️ {t('settings.domainWarning')}</p>
-            <p className="text-[11px] text-amber-800 dark:text-amber-200">
-              {t('settings.domainMismatch', { origin: currentOrigin, url: settings.master_public_url })}
-            </p>
-            <div className="pt-1 flex items-center gap-2 font-sans">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-[11px] border-amber-500/40 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                onClick={() => setSettings({ ...settings, master_public_url: currentOrigin })}
-              >
-                {t('settings.useCurrent', { url: currentOrigin })}
-              </Button>
+      <div className="workspace-settings-layout refine-settings">
+        <SectionNavigation label={t('settings.title')} value={activeTab} onChange={setActiveTab} sections={[
+          ['system', t('settings.tabSystem'), Server],
+          ['timezone', t('settings.tabTimezone'), Globe],
+          ['resources', t('settings.tabResources'), Sliders],
+          ['language', t('settings.languageTitle'), Languages],
+          ['theme', t('theme.title'), Palette],
+        ]} />
+        <div className="workspace-settings-content">
+          {activeTab === 'system' && !isDomainMatching && (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm flex items-start gap-3 shadow-md">
+              <AlertTriangle className="size-5 shrink-0 text-amber-400 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold text-amber-800 dark:text-amber-200">⚠️ {t('settings.domainWarning')}</p>
+                <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                  {t('settings.domainMismatch', { origin: currentOrigin, url: settings.master_public_url })}
+                </p>
+                <div className="pt-1 flex items-center gap-2 font-sans">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px] border-amber-500/40 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200"
+                    onClick={() => setSettings({ ...settings, master_public_url: currentOrigin })}
+                  >
+                    {t('settings.useCurrent', { url: currentOrigin })}
+                  </Button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      <SectionNavigation label={t('settings.title')} value={activeTab} onChange={setActiveTab} sections={[
-        ['system', t('settings.tabSystem'), Server],
-        ['timezone', t('settings.tabTimezone'), Globe],
-        ['resources', t('settings.tabResources'), Sliders],
-        ['language', t('settings.languageTitle'), Languages],
-        ['theme', t('theme.title'), Palette],
-      ]} />
-      <div className="workspace-settings refine-settings">
-        <div className={activeTab === 'system' ? 'workspace-layout' : 'workspace-content'}>
-          {/* TAB 1: MASTER PUBLIC ENDPOINT & DOMAIN CHECKER */}
+          )}
+          {/* MASTER PUBLIC ENDPOINT & DOMAIN CHECKER */}
           {activeTab === 'system' && (<>
             <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
@@ -170,7 +168,7 @@ export function SettingsPage() {
             </Disclosure>
           </>)}
 
-          {/* TAB 2: TIMEZONE & REGION CONFIGURATION */}
+          {/* TIMEZONE & REGION CONFIGURATION */}
           {activeTab === 'timezone' && (
             <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
@@ -221,7 +219,7 @@ export function SettingsPage() {
             </Card>
           )}
 
-          {/* TAB 3: DEFAULT CONTAINER RESOURCES */}
+          {/* DEFAULT CONTAINER RESOURCES */}
           {activeTab === 'resources' && (
             <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
@@ -284,7 +282,7 @@ export function SettingsPage() {
             </Card>
           )}
 
-          {/* TAB 4: LANGUAGE & LOCALIZATION */}
+          {/* LANGUAGE & LOCALIZATION */}
           {activeTab === 'language' && (
             <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">
@@ -316,7 +314,7 @@ export function SettingsPage() {
             </Card>
           )}
 
-          {/* TAB 5: THEME & APPEARANCE */}
+          {/* THEME & APPEARANCE */}
           {activeTab === 'theme' && (
             <Card className="workspace-settings-panel">
               <div className="border-b border-border pb-4">

@@ -312,6 +312,14 @@ func (db *DB) AddSSHKey(name, pubKey string) error {
 	return err
 }
 
+func (db *DB) UpdateSSHKey(id int64, name, pubKey string) error {
+	_, err := db.Exec("UPDATE ssh_keys SET name = ?, public_key = ? WHERE id = ?", name, pubKey, id)
+	if err == nil {
+		_ = db.LogAuditAction("UPDATE_SSH_KEY", name, "Updated SSH Public Key")
+	}
+	return err
+}
+
 func (db *DB) GetSSHKeys() ([]SSHKey, error) {
 	keys := []SSHKey{}
 	rows, err := db.Query("SELECT id, name, public_key, created_at FROM ssh_keys ORDER BY id DESC")

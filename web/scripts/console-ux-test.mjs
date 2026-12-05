@@ -18,6 +18,7 @@ const sample = [{
 
 async function makePage(viewport, { auth = true, setup = false, theme = 'light', firstSnapshot = sample } = {}) {
   const page = await browser.newPage({ viewport });
+  const sshKeys = [];
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(({ auth, theme }) => {
@@ -53,6 +54,13 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
       { id: 1, action: 'LAUNCH_LXD', target: 'web-prod', detail: 'Instance created', created_at: '2026-11-28T12:00:00Z' },
     ] });
     if (url.pathname === '/api/settings') return route.fulfill({ json: {} });
+    if (url.pathname === '/api/ssh-keys') {
+      const id = Number(url.searchParams.get('id'));
+      if (route.request().method() === 'POST') sshKeys.push({ id: Date.now(), ...route.request().postDataJSON() });
+      if (route.request().method() === 'PUT') Object.assign(sshKeys.find(key => key.id === id), route.request().postDataJSON());
+      if (route.request().method() === 'DELETE') sshKeys.splice(sshKeys.findIndex(key => key.id === id), 1);
+      return route.fulfill({ json: route.request().method() === 'GET' ? sshKeys : { status: 'ok' } });
+    }
     if (url.pathname === '/api/nodes/join-token') return route.fulfill({ json: { token: 'fixture', command: 'fixture' } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: [] });
     const asset = url.pathname.startsWith('/assets/') || url.pathname === '/theme-init.js';
@@ -404,6 +412,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.goto(base + '/settings');
     await page.getByRole('button', { name: 'Timezone & Region' }).click();
     await page.getByRole('heading', { name: 'Global Timezone Configuration' }).waitFor();
+    assert.equal(await page.locator('.workspace-settings-layout').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length > 1), page === desktop, 'settings navigation and content adapt to viewport width');
     await assertFits(page, 'timezone settings');
 
     await page.goto(base + '/ssh-keys');
@@ -659,6 +668,16 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await cached.close();
 
   for (const page of [desktop, mobile]) {
+    await page.goto(base + '/nodes');
+    const nodeList = page.locator('.workspace-node-list');
+    await nodeList.waitFor();
+    if (page === mobile) {
+      const listPadding = await nodeList.locator('.workspace-node').first().evaluate(el => getComputedStyle(el).paddingBlock);
+      await page.getByRole('button', { name: 'Grid', exact: true }).click();
+      assert.notEqual(await nodeList.locator('.workspace-node').first().evaluate(el => getComputedStyle(el).paddingBlock), listPadding, 'mobile list and grid use different card density');
+      await page.getByRole('button', { name: 'List', exact: true }).click();
+    }
+
     await page.goto(base + '/profile');
     await page.getByText('Change Account Password', { exact: true }).waitFor();
     await page.locator('#old_password').waitFor({ state: 'hidden' });
@@ -668,8 +687,27 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     await page.goto(base + '/ssh-keys');
     await page.getByText('Add Public Key', { exact: true }).first().waitFor();
     await page.locator('#ssh-key-name').waitFor({ state: 'hidden' });
-    await page.locator('summary').filter({ hasText: 'Add Public Key' }).click();
-    await page.locator('#ssh-key-name').waitFor();
+    await page.getByRole('button', { name: 'Add Public Key', exact: true }).click();
+    const keyDialog = page.getByRole('dialog', { name: 'Add SSH public key' });
+    await keyDialog.waitFor();
+    await keyDialog.locator('#ssh-key-name').fill('test-laptop');
+    await keyDialog.locator('#ssh-key-value').fill('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest');
+    await keyDialog.getByRole('button', { name: 'Add Public Key', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: "SSH Public Key 'test-laptop' added!" }).waitFor();
+    await page.getByRole('row', { name: /test-laptop/ }).waitFor();
+    assert.equal(await page.getByRole('table').count(), 1);
+    await page.getByRole('button', { name: 'Edit test-laptop' }).click();
+    const editDialog = page.getByRole('dialog', { name: 'Edit SSH public key' });
+    await editDialog.locator('#ssh-key-name').fill('test-laptop-updated');
+    await editDialog.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('alert').filter({ hasText: "SSH Public Key 'test-laptop-updated' updated." }).waitFor();
+    await page.getByRole('row', { name: /test-laptop-updated/ }).waitFor();
+    await page.getByRole('button', { name: 'Remove test-laptop-updated' }).click();
+    const deleteDialog = page.getByRole('dialog', { name: 'Delete SSH public key?' });
+    await deleteDialog.waitFor();
+    await deleteDialog.getByRole('button', { name: 'Delete key' }).click();
+    await page.getByRole('alert').filter({ hasText: "SSH Public Key 'test-laptop-updated' deleted." }).waitFor();
+    await page.getByText('No SSH keys stored yet.').waitFor();
   }
 
   const login = await makePage({ width: 1440, height: 900 }, { auth: false });
