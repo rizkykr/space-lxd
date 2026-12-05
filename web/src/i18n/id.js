@@ -100,6 +100,8 @@ export const id = {
   'header.updateServiceFailed': 'Update gagal. Cek journalctl -u space-lxd-update.service di host.',
   'header.updateStatusTimeout': 'Konfirmasi update melewati batas waktu. Cek journalctl -u space-lxd-update.service di host.',
   'header.updateUnconfirmed': 'Server belum mengonfirmasi bahwa update selesai.',
+  'header.updateVerifyTimeout': 'Updater selesai, tetapi commit terpasang belum bisa diverifikasi. Periksa layanan host sebelum mencoba lagi.',
+  'header.updateSuccessToast': 'Sistem berhasil diperbarui ke commit {v}',
   'header.failedStream': 'Gagal menerima stream dari server.',
   'header.progressLabel': 'Progres pembaruan sistem',
   'header.progressQueued': 'Update masuk antrean',

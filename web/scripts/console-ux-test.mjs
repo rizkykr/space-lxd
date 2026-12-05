@@ -541,7 +541,8 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await updateAccess.close();
 
   const update = await makePage({ width: 1440, height: 900 });
-  await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0', current_commit: '123abcd' } }));
+  let installedCommit = '123abcd';
+  await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: installedCommit !== 'abcdef0', latest_commit: 'abcdef0', current_commit: installedCommit } }));
   let statusChecks = 0;
   let updateAttempts = 0;
   let firstRunChecks = 0;
@@ -558,6 +559,7 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
     statusChecks += 1;
     if (statusChecks === 1) return route.fulfill({ json: { id: 'previous', state: 'failed' } });
     if (statusChecks === 2) return route.fulfill({ status: 503 });
+    installedCommit = 'abcdef0';
     return route.fulfill({ json: { id: 'current', state: 'succeeded', log: '[5/5] Start the master and check its API' } });
   });
   await update.goto(base);
@@ -590,9 +592,8 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   assert.equal(await updateDialog.locator('[role="status"][aria-atomic="true"] > *').count(), 3, 'update status stays within three lines');
   await updateDialog.getByText(/host updater failed.*exit-code/).waitFor();
   await runUpdate.click();
-  await updateDialog.getByText('Update complete', { exact: true }).waitFor();
-  await updateDialog.getByText('The master is up to date and responding', { exact: true }).waitFor();
-  await update.getByRole('button', { name: 'Reload dashboard' }).waitFor();
+  await update.getByText('System updated successfully to commit abcdef0', { exact: true }).waitFor();
+  assert.equal(await updateDialog.isVisible(), false, 'successful update reloads without another click');
   assert.equal(statusChecks, 3);
   await update.close();
 

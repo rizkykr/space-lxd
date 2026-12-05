@@ -4,7 +4,7 @@ import { apiQuery } from '../../utils/queries';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button } from '../ui/primitives';
 import {
-  LogOut, ArrowUpCircle, CheckCircle2, Loader2, X,
+  LogOut, ArrowUpCircle, Loader2, X,
   Sun, Moon, Monitor, Menu, ChevronDown, UserRound
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '../ui/avatar';
@@ -36,7 +36,6 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(null);
-  const [updateSuccess, setUpdateSuccess] = useState(false);
   const updateDisabled = versionInfo?.dashboard_update_enabled === false;
   const versionKnown = Boolean(versionInfo?.current_commit && versionInfo.current_commit !== 'v1.0.0' && versionInfo.latest_commit);
   const upToDate = !versionError && versionKnown && !versionInfo.has_update;
@@ -48,8 +47,6 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
     setUpdating(true);
     const queuedProgress = createUpdateProgress(t);
     setUpdateProgress(queuedProgress);
-    setUpdateSuccess(false);
-
     try {
       const res = await fetch('/api/system/update', { method: 'POST' });
       if (!res.ok) throw new Error((await res.text()).trim() || t('header.failedStream'));
@@ -105,11 +102,38 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
         if (!complete) throw new Error(t('header.updateUnconfirmed'));
       }
 
-      setUpdateSuccess(true);
+      setUpdateProgress({
+        stage: t('header.progressVerify'),
+        detail: t('header.progressVerifyDetail'),
+        step: '',
+        percent: 96,
+      });
+      const previousCommit = versionInfo?.current_commit;
+      const deadline = Date.now() + 90_000;
+      let installedCommit = '';
+      while (Date.now() < deadline) {
+        const response = await fetch('/api/system/version', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => null);
+        if (response?.ok) {
+          const info = await response.json().catch(() => null);
+          if (info?.current_commit && info.current_commit !== previousCommit) {
+            installedCommit = info.current_commit;
+            break;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (!installedCommit) throw new Error(t('header.updateVerifyTimeout'));
+
       setUpdateProgress(finishUpdateProgress(t));
+      try {
+        sessionStorage.setItem('space_lxd_updated_commit', installedCommit);
+      } catch {}
+      window.location.reload();
     } catch (e) {
       setUpdateProgress(current => failUpdateProgress(e.message, current ?? queuedProgress, t));
-      setUpdateSuccess(false);
     } finally {
       setUpdating(false);
     }
@@ -289,19 +313,14 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               <Button
                 variant="default"
                 size="sm"
-                onClick={updateSuccess ? () => window.location.reload() : handleStartUpdate}
-                disabled={updating || (!updateSuccess && (updateDisabled || upToDate || checkingVersion))}
+                onClick={handleStartUpdate}
+                disabled={updating || updateDisabled || upToDate || checkingVersion}
                 className="min-h-11"
               >
                 {updating ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin mr-1.5" />
                     <span>{t('header.updating')}</span>
-                  </>
-                ) : updateSuccess ? (
-                  <>
-                    <CheckCircle2 className="size-3.5" />
-                    <span>{t('header.reloadDashboard')}</span>
                   </>
                 ) : (
                   <>

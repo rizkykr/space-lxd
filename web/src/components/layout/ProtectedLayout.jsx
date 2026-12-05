@@ -55,6 +55,13 @@ export function ProtectedLayout() {
   };
 
   useEffect(() => {
+    const commit = sessionStorage.getItem('space_lxd_updated_commit');
+    if (!commit) return;
+    sessionStorage.removeItem('space_lxd_updated_commit');
+    addToast('success', t('header.updateSuccessToast', { v: commit }));
+  }, [t]);
+
+  useEffect(() => {
     if (!mobileNavOpen) return;
     const desktop = matchMedia('(min-width: 64rem)');
     const closeOnDesktop = () => { if (desktop.matches) setMobileNavOpen(false); };

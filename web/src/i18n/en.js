@@ -100,6 +100,8 @@ export const en = {
   'header.updateServiceFailed': 'The host updater failed. Check journalctl -u space-lxd-update.service on the host.',
   'header.updateStatusTimeout': 'Update confirmation timed out. Check journalctl -u space-lxd-update.service on the host.',
   'header.updateUnconfirmed': 'The server did not confirm that the update completed.',
+  'header.updateVerifyTimeout': 'The updater finished, but the installed commit could not be verified. Check the host service before retrying.',
+  'header.updateSuccessToast': 'System updated successfully to commit {v}',
   'header.failedStream': 'Failed to receive stream from server.',
   'header.progressLabel': 'System update progress',
   'header.progressQueued': 'Update queued',
