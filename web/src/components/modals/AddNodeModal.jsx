@@ -10,14 +10,14 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   const [copied, setCopied] = useState(false);
   const [detectedNode, setDetectedNode] = useState(null);
   const knownIds = useRef(null);
-  // Realtime detection via the dashboard WebSocket snapshot (no polling):
-  // when a new node appears in `nodes`, flag it as joined.
+  // A new database row means registration started; only the online snapshot
+  // proves the worker agent has connected.
   useEffect(() => {
     if (knownIds.current === null) {
       knownIds.current = new Set((nodes || []).map(n => n.id));
       return;
     }
-    const newly = (nodes || []).find(n => !knownIds.current.has(n.id));
+    const newly = (nodes || []).find(n => !knownIds.current.has(n.id) && n.status === 'online');
     if (newly) {
       knownIds.current.add(newly.id);
       setDetectedNode(newly);

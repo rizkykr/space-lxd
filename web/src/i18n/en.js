@@ -517,8 +517,8 @@ export const en = {
   'addnode.copy': 'Copy Join Command',
   'addnode.copied': 'Copied to Clipboard!',
   'addnode.sshNote': 'SSH Automation: After running the command on the worker server, the installer creates the space-lxd user, configures the SSH keypair, and registers the public key with the Master automatically.',
-  'addnode.detectedTitle': 'New Node Detected & Automatically Connected!',
-  'addnode.detectedMsg': 'Node {name} ({ip}) has joined the cluster and its SSH service key is configured.',
+  'addnode.detectedTitle': 'Worker Agent Connected',
+  'addnode.detectedMsg': 'Node {name} ({ip}) is online and reporting to the master.',
   'addnode.done': 'Done & Open Node',
   'addnode.joinFailed': 'Failed to generate join token',
 

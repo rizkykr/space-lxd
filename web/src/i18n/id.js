@@ -517,8 +517,8 @@ export const id = {
   'addnode.copy': 'Salin Perintah Join',
   'addnode.copied': 'Tersalin ke Clipboard!',
   'addnode.sshNote': 'Otomatisasi SSH: Setelah perintah di atas dijalankan di server worker, installer akan membuat user space-lxd, mengonfigurasi SSH keypair, dan mendaftarkan public key secara otomatis ke Master.',
-  'addnode.detectedTitle': 'Node Baru Terdeteksi & Otomatis Terhubung!',
-  'addnode.detectedMsg': 'Node {name} ({ip}) telah bergabung dengan kluster dan kunci SSH service user telah dikonfigurasi.',
+  'addnode.detectedTitle': 'Agent Worker Terhubung',
+  'addnode.detectedMsg': 'Node {name} ({ip}) kini online dan mengirim status ke Master.',
   'addnode.done': 'Selesai & Buka Node',
   'addnode.joinFailed': 'Gagal membangkitkan token Joiner',
 

@@ -440,6 +440,21 @@ fi
 # Auto-fill custom_ip_domain so the master can reach this node over the mesh (SSH fallback)
 CUSTOM_IP_DOMAIN="${TAILSCALE_HOST:-$TAILSCALE_IP}"
 
+# Sudo requires root-owned drop-ins to use mode 0440. Repair only root-owned
+# files; fail here, before consuming the one-time join token, if the policy is invalid.
+if [ -d /etc/sudoers.d ]; then
+  while IFS= read -r -d '' sudoers_file; do
+    if [[ "$(stat -c '%a' "$sudoers_file")" != 440 ]]; then
+      chmod 0440 "$sudoers_file"
+      echo "${YLW}⚠ Permission sudoers $(basename "$sudoers_file") diamankan ke 0440.${R}"
+    fi
+  done < <(find /etc/sudoers.d -maxdepth 1 -type f -user root -print0)
+fi
+if ! visudo -c; then
+  echo "${RED}✗ Konfigurasi sudoers tidak valid; token join belum digunakan.${R}" >&2
+  exit 1
+fi
+
 # ── Step 1: Verification & Token Exchange (auto-probe reachable master) ────────
 echo "${DIM}[3/6] Verifikasi registrasi token dengan Master...${R}"
 

@@ -172,6 +172,14 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
   await joinDialog.waitFor();
   assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
+  const joiningNodes = structuredClone(sample);
+  joiningNodes.push({ id: 'worker-pending', name: 'Worker Pending', status: 'offline', ip: '10.0.0.14', instances: [] });
+  dashboardSockets.get(mobile).send(JSON.stringify(joiningNodes));
+  await mobile.waitForTimeout(100);
+  assert.equal(await joinDialog.getByText('Worker Agent Connected').count(), 0, 'registration alone must not report a completed join');
+  joiningNodes.at(-1).status = 'online';
+  dashboardSockets.get(mobile).send(JSON.stringify(joiningNodes));
+  await joinDialog.getByText('Worker Agent Connected').waitFor();
   await mobile.mouse.click(1, 200);
   await joinDialog.waitFor({ state: 'hidden' });
   for (const route of ['/nodes', '/nodes/local-master', '/monitoring', '/ssh-keys', '/logs', '/settings', '/profile']) {

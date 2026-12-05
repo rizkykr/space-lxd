@@ -963,7 +963,7 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		Name:           req.NodeName,
 		IP:             r.RemoteAddr,
 		CustomIPDomain: customDomain,
-		Status:         "online",
+		Status:         "offline",
 		SecretToken:    secretToken,
 		IsMaster:       false,
 	})

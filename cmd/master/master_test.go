@@ -44,6 +44,33 @@ func TestInitAdminPreservesExistingCredentials(t *testing.T) {
 	}
 }
 
+func TestAgentRegisterLeavesNodeOfflineUntilAgentConnects(t *testing.T) {
+	database, err := db.InitDB(filepath.Join(t.TempDir(), "master.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if err := database.CreateJoinToken("join-token", 30); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{db: database}
+	req := httptest.NewRequest(http.MethodPost, "/api/nodes/register", strings.NewReader(`{"token":"join-token","node_id":"worker-1","node_name":"Worker 1"}`))
+	rec := httptest.NewRecorder()
+	srv.handleAgentRegister(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("registration returned %d: %s", rec.Code, rec.Body.String())
+	}
+
+	node, err := database.GetNode("worker-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Status != "offline" {
+		t.Fatalf("newly registered node status = %q; want offline until its agent connects", node.Status)
+	}
+}
+
 func TestShellQuote(t *testing.T) {
 	if shellQuote("a b") != `'a b'` {
 		t.Fatal(shellQuote("a b"))
