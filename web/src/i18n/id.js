@@ -516,6 +516,7 @@ export const id = {
   'addnode.tokenExpires': 'Token berlaku: {t}',
   'addnode.copy': 'Salin Perintah Join',
   'addnode.copied': 'Tersalin ke Clipboard!',
+  'addnode.copyFailed': 'Gagal menyalin. Pilih perintah lalu salin secara manual.',
   'addnode.sshNote': 'Otomatisasi SSH: Setelah perintah di atas dijalankan di server worker, installer akan membuat user space-lxd, mengonfigurasi SSH keypair, dan mendaftarkan public key secara otomatis ke Master.',
   'addnode.detectedTitle': 'Agent Worker Terhubung',
   'addnode.detectedMsg': 'Node {name} ({ip}) kini online dan mengirim status ke Master.',

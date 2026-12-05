@@ -516,6 +516,7 @@ export const en = {
   'addnode.tokenExpires': 'Token valid for: {t}',
   'addnode.copy': 'Copy Join Command',
   'addnode.copied': 'Copied to Clipboard!',
+  'addnode.copyFailed': 'Copy failed. Select the command and copy it manually.',
   'addnode.sshNote': 'SSH Automation: After running the command on the worker server, the installer creates the space-lxd user, configures the SSH keypair, and registers the public key with the Master automatically.',
   'addnode.detectedTitle': 'Worker Agent Connected',
   'addnode.detectedMsg': 'Node {name} ({ip}) is online and reporting to the master.',

@@ -30,8 +30,11 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
     }
     document.execCommand = command => {
       if (command !== 'copy') return false;
-      window.__copiedText = document.querySelector('textarea[readonly]')?.value || document.activeElement?.value || getSelection()?.toString() || '';
-      return true;
+      const field = document.querySelector('dialog:modal textarea[readonly]');
+      window.__copiedText = field?.value || '';
+      window.__copyFieldInsideDialog = Boolean(field);
+      window.__copyWasSelected = Boolean(field && field.selectionStart === 0 && field.selectionEnd === field.value.length);
+      return Boolean(field && window.__copyWasSelected && !window.__forceCopyFailure);
     };
   }, { auth, theme });
   if (auth) await page.context().addCookies([{ name: 'space_lxd_session', value: 'fixture', url: base, httpOnly: true, sameSite: 'Strict' }]);
@@ -201,9 +204,17 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await joinDialog.waitFor();
   assert.equal(await joinDialog.evaluate(el => el.matches(':modal')), true);
   await assertBottomSheet(mobile, joinDialog);
+  assert.equal(await joinDialog.evaluate(el => el.scrollWidth <= window.innerWidth), true, 'worker dialog content fits the mobile sheet');
+  assert.ok(await joinDialog.locator('pre').evaluate(el => el.scrollWidth <= el.clientWidth), 'worker command wraps without horizontal overflow');
   await joinDialog.getByRole('button', { name: 'Copy Join Command' }).click();
   await joinDialog.getByText('Copied to Clipboard!', { exact: true }).waitFor();
   assert.equal(await mobile.evaluate(() => window.__copiedText), 'curl https://worker.test/join.sh | sudo bash -s -- --token fixture');
+  assert.equal(await mobile.evaluate(() => window.__copyFieldInsideDialog && window.__copyWasSelected), true, 'legacy clipboard selection stays inside the active modal');
+  await mobile.evaluate(() => { window.__forceCopyFailure = true; });
+  await joinDialog.getByRole('button', { name: 'Copy Join Command' }).click();
+  await joinDialog.getByText('Copy failed. Select the command and copy it manually.', { exact: true }).waitFor();
+  assert.equal(await joinDialog.getByRole('button', { name: 'Copy Join Command' }).isEnabled(), true, 'copy can be retried after a failure');
+  await mobile.evaluate(() => { window.__forceCopyFailure = false; });
   const joiningNodes = structuredClone(sample);
   joiningNodes.push({ id: 'worker-pending', name: 'Worker Pending', status: 'offline', ip: '10.0.0.14', instances: [] });
   dashboardSockets.get(mobile).send(JSON.stringify(joiningNodes));

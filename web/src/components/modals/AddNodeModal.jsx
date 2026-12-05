@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 export function AddNodeModal({ joinTokenData, nodes, onClose }) {
   const { t } = useI18n();
   const [nodeNameInput, setNodeNameInput] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
   const [detectedNode, setDetectedNode] = useState(null);
   const knownIds = useRef(null);
   // A new database row means registration started; only the online snapshot
@@ -33,44 +33,47 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
     ? `${rawCmd} --name "${safeName}"`
     : rawCmd;
 
-  const markCopied = () => {
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const copyCmd = () => {
-    if (!formattedCmd) return;
-
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(formattedCmd).then(() => {
-        markCopied();
-      }).catch(() => fallbackCopy(formattedCmd));
-    } else {
-      fallbackCopy(formattedCmd);
-    }
-  };
-
-  const fallbackCopy = (text) => {
+  const fallbackCopy = (text, dialog) => {
+    if (!dialog) return false;
     const previousFocus = document.activeElement;
     const textArea = Object.assign(document.createElement('textarea'), { value: text });
     textArea.setAttribute('readonly', '');
     textArea.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
-    document.body.append(textArea);
-    textArea.focus({ preventScroll: true });
-    textArea.select();
+    dialog.append(textArea);
     try {
-      if (document.execCommand('copy')) {
-        markCopied();
-      }
+      textArea.focus({ preventScroll: true });
+      textArea.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
     } finally {
       textArea.remove();
       previousFocus?.focus({ preventScroll: true });
     }
   };
 
+  const copyCmd = (event) => {
+    if (!formattedCmd) return;
+    setCopyStatus('');
+    const report = copied => setCopyStatus(copied ? 'copied' : 'failed');
+    const dialog = event.currentTarget.closest('dialog');
+
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        navigator.clipboard.writeText(formattedCmd)
+          .then(() => report(true))
+          .catch(() => report(fallbackCopy(formattedCmd, dialog)));
+        return;
+      } catch {
+        // Fall through to the synchronous copy path while the click is active.
+      }
+    }
+    report(fallbackCopy(formattedCmd, dialog));
+  };
+
   return (
     <NativeDialog onClose={onClose} aria-labelledby="add-node-title" className="dialog-panel max-w-xl">
-      <Card className="console-dialog max-w-xl w-full p-4 sm:p-6 flex flex-col gap-5 relative">
+      <Card className="console-dialog max-w-xl w-full p-4 sm:p-6 flex flex-col gap-4 relative">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <h3 id="add-node-title" className="text-base font-bold text-foreground flex items-center gap-2">
             <Server className="size-5 text-primary" />
@@ -93,7 +96,7 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
             </DialogClose>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="space-y-1.5">
               <label htmlFor="worker-name" className="text-xs font-mono uppercase text-muted-foreground font-bold">
                 {t('addnode.nodeName')}
@@ -111,35 +114,28 @@ export function AddNodeModal({ joinTokenData, nodes, onClose }) {
               </p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="text-xs font-mono uppercase text-muted-foreground font-bold">
                 {t('addnode.command')}
               </label>
-              <div className="bg-background border border-border rounded-md p-3.5 font-mono text-xs text-primary break-all select-all relative group">
-                {formattedCmd}
+              <div className="overflow-hidden rounded-lg border border-border bg-background">
+                <pre className="m-0 whitespace-pre-wrap break-words p-3.5 font-mono text-xs leading-relaxed text-primary select-text">{formattedCmd}</pre>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    ⏳ {t('addnode.tokenExpires', { t: joinTokenData?.expires_in || '30m' })}
+                  </span>
+                  <Button type="button" onClick={copyCmd} className="min-h-11 flex items-center gap-2">
+                    {copyStatus === 'copied' ? <Check className="size-4 text-emerald-400" /> : <Copy className="size-4" />}
+                    <span>{t('addnode.copy')}</span>
+                  </Button>
+                </div>
+                <p role="status" aria-live="polite" className={`min-h-0 px-3 text-xs ${copyStatus ? 'pb-2.5' : 'sr-only'} ${copyStatus === 'failed' ? 'text-destructive' : 'text-emerald-400'}`}>
+                  {copyStatus === 'copied' ? t('addnode.copied') : copyStatus === 'failed' ? t('addnode.copyFailed') : ''}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs font-mono text-muted-foreground">
-                ⏳ {t('addnode.tokenExpires', { t: joinTokenData?.expires_in || '30m' })}
-              </span>
-              <Button onClick={copyCmd} className="flex items-center gap-2">
-                {copied ? (
-                  <>
-                    <Check className="size-4 text-emerald-400" />
-                    <span>{t('addnode.copied')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-4" />
-                    <span>{t('addnode.copy')}</span>
-                  </>
-                )}
-              </Button>
-            </div>
-
-            <div className="text-[11px] text-muted-foreground bg-accent/30 p-3 rounded border border-border font-mono">
+            <div className="text-[11px] leading-relaxed text-muted-foreground bg-accent/30 p-3 rounded border border-border font-sans">
               💡 {t('addnode.sshNote')}
             </div>
           </div>
