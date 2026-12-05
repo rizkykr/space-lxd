@@ -64,17 +64,22 @@ mkdir -p bin
 
 if [ -n "$USE_CONTAINER_GO" ]; then
   echo "Building Go binaries in a ${USE_CONTAINER_GO} container..."
-  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.27-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent"
+  $USE_CONTAINER_GO run --rm -v "$(pwd):/app" -w /app -e GOTOOLCHAIN=auto golang:1.27-alpine sh -c "go build -o bin/lxd-manager-master ./cmd/master && go build -o bin/lxd-manager-agent ./cmd/agent && for arch in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=\$arch go build -o bin/lxd-manager-agent-linux-\$arch ./cmd/agent || exit; done"
 else
   echo "1/2 Building Master Control Plane binary (bin/lxd-manager-master)..."
   GOTOOLCHAIN=auto $GO_CMD build -o bin/lxd-manager-master ./cmd/master
 
   echo "2/2 Building Worker Agent binary (bin/lxd-manager-agent)..."
   GOTOOLCHAIN=auto $GO_CMD build -o bin/lxd-manager-agent ./cmd/agent
+
+  echo "Building Linux worker agents for amd64 and arm64..."
+  for arch in amd64 arm64; do
+    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOTOOLCHAIN=auto $GO_CMD build -o "bin/lxd-manager-agent-linux-$arch" ./cmd/agent
+  done
 fi
 
 cp bin/lxd-manager-agent ./lxd-manager-agent 2>/dev/null || true
-chmod +x bin/lxd-manager-master bin/lxd-manager-agent ./lxd-manager-agent 2>/dev/null || true
+chmod +x bin/lxd-manager-master bin/lxd-manager-agent bin/lxd-manager-agent-linux-amd64 bin/lxd-manager-agent-linux-arm64 ./lxd-manager-agent 2>/dev/null || true
 
 echo "✅ ALL BINARIES BUILT SUCCESSFULLY!"
 ls -lh bin/

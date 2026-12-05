@@ -3,8 +3,10 @@ package main
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +17,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +46,17 @@ type NodeSnapshot struct {
 	NetRxBytes       uint64    `json:"net_rx_bytes"`
 	NetTxBytes       uint64    `json:"net_tx_bytes"`
 }
+
+var masterRevision = func() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				return setting.Value
+			}
+		}
+	}
+	return "development"
+}()
 
 type Server struct {
 	cfg       config.MasterConfig
@@ -207,6 +222,7 @@ func main() {
 
 	// Downloads & Scripts
 	mux.HandleFunc("/join.sh", srv.handleServeJoinScript)
+	mux.HandleFunc("/upgrade-agent.sh", srv.handleServeUpgradeAgentScript)
 	mux.HandleFunc("/downloads/lxd-manager-agent", srv.handleDownloadAgent)
 	mux.HandleFunc("/download/agent", srv.handleDownloadAgent)
 
@@ -1438,7 +1454,7 @@ func outdatedAgentCompatibilityReport(nodeID, nodeName string) lxd.Compatibility
 				Label:       "Worker Agent Version",
 				Status:      "warn",
 				Detail:      "The worker agent on this node is running an older version that does not support host compatibility checks yet.",
-				Remediation: "Upgrade lxd-manager-agent on this worker node (copy /opt/space-lxd/bin/lxd-manager-agent and /opt/space-lxd/scripts/upgrade-agent.sh from Master, then run: sudo bash ./upgrade-agent.sh ./lxd-manager-agent).",
+				Remediation: "Bootstrap automatic worker updates once: copy the matching amd64/arm64 agent binary and /opt/space-lxd/scripts/upgrade-agent.sh from Master, then run: sudo bash ./upgrade-agent.sh ./lxd-manager-agent.",
 			},
 		},
 	}
@@ -1638,6 +1654,50 @@ func (s *Server) handleWSAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
 		s.hub.HandleAgentMessage(agent, msg)
+		if msg.Type == ws.MsgHeartbeat {
+			s.maybeUpdateAgent(agent)
+		}
+	}
+}
+
+func (s *Server) maybeUpdateAgent(agent *ws.AgentConnection) {
+	heartbeat, received := agent.Snapshot()
+	if !received || heartbeat.AgentRevision == "" || heartbeat.AgentRevision == masterRevision || !validGitRevision(masterRevision) {
+		return
+	}
+	if heartbeat.AgentArch != "amd64" && heartbeat.AgentArch != "arm64" {
+		return
+	}
+	if !agent.RequestUpdate(masterRevision, time.Now()) {
+		return
+	}
+	artifact, err := agentArtifactPath(s.getRepoPath(), heartbeat.AgentArch)
+	if err != nil {
+		log.Printf("Cannot update worker %s: %v", agent.NodeID, err)
+		agent.UpdateFailed(masterRevision, time.Now())
+		return
+	}
+	file, err := os.Open(artifact)
+	if err != nil {
+		log.Printf("Cannot open worker update artifact for %s: %v", agent.NodeID, err)
+		agent.UpdateFailed(masterRevision, time.Now())
+		return
+	}
+	hash := sha256.New()
+	_, err = io.Copy(hash, file)
+	_ = file.Close()
+	if err != nil {
+		log.Printf("Cannot checksum worker update artifact for %s: %v", agent.NodeID, err)
+		agent.UpdateFailed(masterRevision, time.Now())
+		return
+	}
+	payload, err := json.Marshal(ws.AgentUpdatePayload{Revision: masterRevision, SHA256: hex.EncodeToString(hash.Sum(nil)), Arch: heartbeat.AgentArch})
+	if err == nil {
+		err = s.hub.SendWSMessage(agent.NodeID, ws.WSMessage{Type: ws.MsgUpdateAgent, NodeID: agent.NodeID, Payload: payload})
+	}
+	if err != nil {
+		log.Printf("Cannot request worker update for %s: %v", agent.NodeID, err)
+		agent.UpdateFailed(masterRevision, time.Now())
 	}
 }
 
@@ -1929,25 +1989,63 @@ func (s *Server) handleServeJoinScript(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(content)
 }
 
+func (s *Server) handleServeUpgradeAgentScript(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	content, err := os.ReadFile(filepath.Join(s.getRepoPath(), "scripts", "upgrade-agent.sh"))
+	if err != nil {
+		http.Error(w, "upgrade-agent.sh not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(content)
+}
+
 func (s *Server) handleDownloadAgent(w http.ResponseWriter, r *http.Request) {
-	repoPath := s.getRepoPath()
-	agentBin := filepath.Join(repoPath, "bin", "lxd-manager-agent")
-	if _, err := os.Stat(agentBin); os.IsNotExist(err) {
-		agentBin = filepath.Join(repoPath, "lxd-manager-agent")
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
-	if _, err := os.Stat(agentBin); os.IsNotExist(err) {
-		agentBin = filepath.Join(".", "bin", "lxd-manager-agent")
+	arch := r.URL.Query().Get("arch")
+	if arch == "" {
+		arch = runtime.GOARCH
 	}
-	file, err := os.Open(agentBin)
+	agentBin, err := agentArtifactPath(s.getRepoPath(), arch)
 	if err != nil {
 		http.Error(w, "Agent binary not ready: "+err.Error(), http.StatusNotFound)
 		return
 	}
-	defer file.Close()
-
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename=lxd-manager-agent")
-	_, _ = io.Copy(w, file)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, agentBin)
+}
+
+func validGitRevision(revision string) bool {
+	if len(revision) != 40 {
+		return false
+	}
+	_, err := hex.DecodeString(revision)
+	return err == nil
+}
+
+func agentArtifactPath(repoPath, arch string) (string, error) {
+	if arch != "amd64" && arch != "arm64" {
+		return "", fmt.Errorf("unsupported worker architecture %q", arch)
+	}
+	paths := []string{filepath.Join(repoPath, "bin", "lxd-manager-agent-linux-"+arch)}
+	if arch == runtime.GOARCH {
+		paths = append(paths, filepath.Join(repoPath, "bin", "lxd-manager-agent"), filepath.Join(repoPath, "lxd-manager-agent"), filepath.Join(".", "bin", "lxd-manager-agent"))
+	}
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("no built agent binary for linux/%s", arch)
 }
 
 func (s *Server) startDBMaintenance() {

@@ -73,6 +73,24 @@ func TestValidMasterURL(t *testing.T) {
 	}
 }
 
+func TestAgentArtifactPathSelectsArchitecture(t *testing.T) {
+	repo := t.TempDir()
+	artifact := filepath.Join(repo, "bin", "lxd-manager-agent-linux-arm64")
+	if err := os.MkdirAll(filepath.Dir(artifact), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifact, []byte("agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := agentArtifactPath(repo, "arm64")
+	if err != nil || got != artifact {
+		t.Fatalf("agentArtifactPath() = %q, %v; want %q", got, err, artifact)
+	}
+	if _, err := agentArtifactPath(repo, "386"); err == nil {
+		t.Fatal("unsupported architecture should be rejected")
+	}
+}
+
 func TestOriginAllowed(t *testing.T) {
 	s := &Server{}
 	// same origin

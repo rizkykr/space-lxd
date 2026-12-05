@@ -85,7 +85,7 @@ func TestRateLimiter(t *testing.T) {
 }
 
 func TestIsPublicPath(t *testing.T) {
-	public := []string{"/api/auth/login", "/api/auth/setup", "/api/auth/status", "/api/nodes/register", "/join.sh", "/downloads/lxd-manager-agent", "/ws/agent"}
+	public := []string{"/api/auth/login", "/api/auth/setup", "/api/auth/status", "/api/nodes/register", "/join.sh", "/upgrade-agent.sh", "/downloads/lxd-manager-agent", "/ws/agent"}
 	for _, p := range public {
 		if !isPublicPath(p) {
 			t.Fatalf("%s should be public", p)

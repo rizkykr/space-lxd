@@ -2,6 +2,7 @@ package ws
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -28,6 +29,24 @@ func TestRPCRespOnlyFromTargetNode(t *testing.T) {
 	case <-ch:
 	default:
 		t.Fatal("RPC_RESP from correct node should be delivered")
+	}
+}
+
+func TestAgentUpdateRetryIsThrottled(t *testing.T) {
+	agent := &AgentConnection{}
+	now := time.Now()
+	if !agent.RequestUpdate("a", now) || agent.RequestUpdate("a", now) {
+		t.Fatal("update should be requested once per connection")
+	}
+	agent.UpdateFailed("a", now)
+	if agent.RequestUpdate("a", now.Add(59*time.Second)) {
+		t.Fatal("failed update should wait before retry")
+	}
+	if !agent.RequestUpdate("a", now.Add(time.Minute)) {
+		t.Fatal("failed update should retry after one minute")
+	}
+	if !agent.RequestUpdate("b", now.Add(time.Minute)) {
+		t.Fatal("a new target revision should be requested immediately")
 	}
 }
 

@@ -84,19 +84,19 @@ See the [LXD ID mapping documentation](https://canonical.com/lxd/docs/latest/use
 
 New managed installations and upgrades configure both CLI and web updates automatically. Use **Avatar → System Update** in the dashboard or run `sudo space-lxd update` on the master. An older managed master without the web updater gets it on its next CLI upgrade. The dashboard service can start only the dedicated update unit, which runs the same managed upgrade and reports progress across a master restart. Inspect its logs with `sudo journalctl -u space-lxd-update.service -n 100`.
 
-Master upgrades from the dashboard and CLI update the master only. Worker agents remain on their installed versions until upgraded separately.
+Master upgrades from the dashboard and CLI now trigger worker agent updates over the existing authenticated WebSocket connection. Workers verify the target revision and SHA-256, restart the agent service, and retry after reconnect if an update fails.
 
 ### Updating an existing worker
 
-Update the master first so its `/opt/space-lxd/bin/lxd-manager-agent` contains the new build. From the worker, copy the binary and upgrade script from the master over trusted SSH. Use the binary only if the master and worker have the same architecture.
+Existing workers need a one-time bootstrap because their old agent has no updater. Copy the matching worker binary and upgrade script from the master over trusted SSH, then run the script as root. This preserves the node registration and installs the restricted update helper; later master updates are automatic.
 
 ```sh
-scp SSH_USER@MASTER:/opt/space-lxd/bin/lxd-manager-agent \
+scp SSH_USER@MASTER:/opt/space-lxd/bin/lxd-manager-agent-linux-amd64 \
     SSH_USER@MASTER:/opt/space-lxd/scripts/upgrade-agent.sh .
-sudo bash ./upgrade-agent.sh ./lxd-manager-agent
+sudo bash ./upgrade-agent.sh ./lxd-manager-agent-linux-amd64
 ```
 
-The upgrade restarts only the agent service and preserves its registration. Check **Node details → Agent revision** after the worker reconnects. A worker running an older agent may still report CPU and RAM while its instance uptime is unavailable.
+For ARM64 workers, copy `lxd-manager-agent-linux-arm64` instead. The upgrade restarts only the agent service and preserves its registration. Check **Node details → Agent revision** after the worker reconnects. A worker running an older agent may still report CPU and RAM while its instance uptime is unavailable.
 
 ## 🔗 Adding Worker Nodes (Hybrid Multi-Node Cluster)
 

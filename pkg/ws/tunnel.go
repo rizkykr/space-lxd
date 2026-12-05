@@ -24,6 +24,8 @@ type MessageType string
 const (
 	MsgRegister     MessageType = "REGISTER"
 	MsgHeartbeat    MessageType = "HEARTBEAT"
+	MsgUpdateAgent  MessageType = "UPDATE_AGENT"
+	MsgUpdateStatus MessageType = "UPDATE_AGENT_STATUS"
 	MsgRPCReq       MessageType = "RPC_REQ"
 	MsgRPCResp      MessageType = "RPC_RESP"
 	MsgTermOpen     MessageType = "TERM_OPEN"
@@ -46,6 +48,18 @@ type HeartbeatPayload struct {
 	HostStats     lxd.HostStats  `json:"host_stats"`
 	Instances     []lxd.Instance `json:"instances"`
 	AgentRevision string         `json:"agent_revision,omitempty"`
+	AgentArch     string         `json:"agent_arch,omitempty"`
+}
+
+type AgentUpdatePayload struct {
+	Revision string `json:"revision"`
+	SHA256   string `json:"sha256"`
+	Arch     string `json:"arch"`
+}
+
+type AgentUpdateStatusPayload struct {
+	Revision string `json:"revision"`
+	Error    string `json:"error,omitempty"`
 }
 
 type RPCReqPayload struct {
@@ -77,7 +91,30 @@ type AgentConnection struct {
 	LastSeen          time.Time
 	heartbeat         HeartbeatPayload
 	heartbeatReceived bool
+	updateRequested   string
+	updateRetryAt     time.Time
 	mu                sync.Mutex // guards writes to Conn AND HostStats/Instances/LastSeen
+}
+
+func (a *AgentConnection) RequestUpdate(revision string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.updateRequested == revision {
+		if a.updateRetryAt.IsZero() || now.Before(a.updateRetryAt) {
+			return false
+		}
+	}
+	a.updateRequested = revision
+	a.updateRetryAt = time.Time{}
+	return true
+}
+
+func (a *AgentConnection) UpdateFailed(revision string, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.updateRequested == revision {
+		a.updateRetryAt = now.Add(time.Minute)
+	}
 }
 
 // Snapshot returns the latest heartbeat and an independent inventory slice.
@@ -250,6 +287,13 @@ func (h *Hub) HandleAgentMessage(agent *AgentConnection, msg WSMessage) {
 				default:
 				}
 			}
+		}
+
+	case MsgUpdateStatus:
+		var status AgentUpdateStatusPayload
+		if json.Unmarshal(msg.Payload, &status) == nil && status.Error != "" {
+			agent.UpdateFailed(status.Revision, time.Now())
+			log.Printf("Worker agent update failed -> Node ID: %s, revision: %s, error: %s", agent.NodeID, status.Revision, status.Error)
 		}
 
 	case MsgTermData, MsgTermClose:

@@ -502,7 +502,7 @@ echo "${GRN}✓ Master terhubung via: ${MASTER_URL}${R}"
 
 # ── Step 2: Directories & Agent Env Setup ─────────────────────────────────────
 echo "${DIM}[4/6] Menyiapkan direktori & file konfigurasi aman...${R}"
-mkdir -p /etc/lxd-manager /usr/local/bin
+mkdir -p /etc/lxd-manager /usr/local/bin /usr/local/sbin
 
 # Auto-detect LXD/Incus daemon socket path
 LXD_SOCKET="/var/lib/lxd/unix.socket"
@@ -515,11 +515,16 @@ done
 
 # ── Step 3: Agent Binary Download ──────────────────────────────────────────────
 echo "${DIM}[5/6] Mendownload binary lxd-manager-agent dari Master...${R}"
+case "$(uname -m)" in
+  x86_64) AGENT_ARCH=amd64 ;;
+  aarch64|arm64) AGENT_ARCH=arm64 ;;
+  *) echo "${RED}✗ Arsitektur worker tidak didukung: $(uname -m).${R}" >&2; exit 1 ;;
+esac
 agent_binary=/usr/local/bin/lxd-manager-agent
 agent_stage="$(mktemp /usr/local/bin/.lxd-manager-agent.XXXXXX)"
-trap 'rm -f -- "$agent_stage"' EXIT
-if ! curl -fsSL "${MASTER_URL}/downloads/lxd-manager-agent" -o "$agent_stage" &&
-   ! curl -fsSL "${MASTER_URL}/download/agent" -o "$agent_stage"; then
+upgrade_stage="${agent_stage}.upgrade"
+trap 'rm -f -- "$agent_stage" "$upgrade_stage"' EXIT
+if ! curl -fsSL "${MASTER_URL}/downloads/lxd-manager-agent?arch=${AGENT_ARCH}" -o "$agent_stage"; then
   echo "${RED}✗ Binary agent gagal diunduh dari master.${R}" >&2
   exit 1
 fi
@@ -532,6 +537,12 @@ fi
 mv -T -- "$agent_stage" "$agent_binary"
 echo "  Agent version: $agent_version"
 
+if ! curl -fsSL "${MASTER_URL}/upgrade-agent.sh" -o "$upgrade_stage"; then
+  echo "${RED}✗ Helper pembaruan worker gagal diunduh dari master.${R}" >&2
+  exit 1
+fi
+install -o root -g root -m 0755 "$upgrade_stage" /usr/local/sbin/space-lxd-agent-upgrade
+
 cat > /etc/lxd-manager/agent.env << EOF
 MASTER_URL="${AGENT_MASTER_URLS}"
 NODE_ID="${NODE_ID}"
@@ -543,6 +554,20 @@ SPACE_HOME="${SPACE_HOME}"
 EOF
 
 chmod 600 /etc/lxd-manager/agent.env
+
+# The service account may request only the fixed, root-owned update helper.
+UPDATE_DIR=/var/lib/lxd-manager-agent-update
+install -d -o "${SPACE_USER}" -g "${SPACE_USER}" -m 0700 "$UPDATE_DIR"
+sudoers_tmp="$(mktemp /etc/sudoers.d/.space-lxd-agent-update.XXXXXX)"
+printf '%s ALL=(root) NOPASSWD: /usr/bin/systemd-run --quiet --wait --collect --unit=space-lxd-agent-upgrade --property=Type=oneshot /usr/local/sbin/space-lxd-agent-upgrade\n' "${SPACE_USER}" > "$sudoers_tmp"
+chmod 0440 "$sudoers_tmp"
+if ! visudo -cf "$sudoers_tmp"; then
+  rm -f -- "$sudoers_tmp"
+  echo "${RED}✗ Konfigurasi sudoers pembaruan worker tidak valid.${R}" >&2
+  exit 1
+fi
+mv -f -- "$sudoers_tmp" /etc/sudoers.d/space-lxd-agent-update
+visudo -c >/dev/null
 
 # ── Step 4: Systemd Service Installation & Auto-Start ──────────────────────────
 echo "${DIM}[6/6] Memasang & mengaktifkan Systemd Auto-Recovery Service...${R}"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -35,6 +38,8 @@ var agentRevision = func() string {
 	}
 	return "development"
 }()
+
+var agentUpdateMu sync.Mutex
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
@@ -208,6 +213,7 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 				HostStats:     hostStats,
 				Instances:     instances,
 				AgentRevision: agentRevision,
+				AgentArch:     runtime.GOARCH,
 			}
 			hbBytes, _ := json.Marshal(hb)
 
@@ -247,6 +253,17 @@ func runAgentLoop(cfg config.AgentConfig, lxdClient *lxd.Client, interrupt chan 
 
 func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync.Map, lxdClient *lxd.Client, msg ws.WSMessage) {
 	switch msg.Type {
+	case ws.MsgUpdateAgent:
+		var update ws.AgentUpdatePayload
+		if err := json.Unmarshal(msg.Payload, &update); err != nil || !validAgentUpdate(update) || update.Arch != runtime.GOARCH {
+			if err == nil {
+				err = fmt.Errorf("invalid or incompatible agent update request")
+			}
+			writeAgentUpdateStatus(conn, wsMu, msg.NodeID, ws.AgentUpdateStatusPayload{Revision: update.Revision, Error: err.Error()})
+			return
+		}
+		go applyAgentUpdate(conn, wsMu, msg.NodeID, update)
+
 	case ws.MsgTermOpen, ws.MsgHostTermOpen:
 		instName := msg.Action
 		sessionID := msg.ReqID
@@ -487,6 +504,65 @@ func handleMasterMessage(conn *websocket.Conn, wsMu *sync.Mutex, terminals *sync
 		_ = conn.WriteJSON(respMsg)
 		wsMu.Unlock()
 	}
+}
+
+func validAgentUpdate(update ws.AgentUpdatePayload) bool {
+	if len(update.Revision) != 40 || len(update.SHA256) != 64 || (update.Arch != "amd64" && update.Arch != "arm64") {
+		return false
+	}
+	_, revisionErr := hex.DecodeString(update.Revision)
+	_, checksumErr := hex.DecodeString(update.SHA256)
+	return revisionErr == nil && checksumErr == nil
+}
+
+func applyAgentUpdate(conn *websocket.Conn, wsMu *sync.Mutex, nodeID string, update ws.AgentUpdatePayload) {
+	agentUpdateMu.Lock()
+	defer agentUpdateMu.Unlock()
+
+	const requestDir = "/var/lib/lxd-manager-agent-update"
+	if err := os.MkdirAll(requestDir, 0o700); err != nil {
+		writeAgentUpdateStatus(conn, wsMu, nodeID, ws.AgentUpdateStatusPayload{Revision: update.Revision, Error: err.Error()})
+		return
+	}
+	request, err := os.CreateTemp(requestDir, ".update-*")
+	if err == nil {
+		_, err = fmt.Fprintf(request, "%s %s %s\n", update.Revision, update.SHA256, update.Arch)
+		if closeErr := request.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			err = os.Rename(request.Name(), filepath.Join(requestDir, "target"))
+		}
+		if err != nil {
+			_ = os.Remove(request.Name())
+		}
+	}
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "/usr/bin/systemd-run", "--quiet", "--wait", "--collect", "--unit=space-lxd-agent-upgrade", "--property=Type=oneshot", "/usr/local/sbin/space-lxd-agent-upgrade")
+		var output strings.Builder
+		cmd.Stdout = &output
+		cmd.Stderr = &output
+		err = cmd.Run()
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if err != nil && output.Len() > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(output.String()))
+		}
+	}
+	if err != nil {
+		log.Printf("Worker agent update failed for revision %s: %v", update.Revision, err)
+		writeAgentUpdateStatus(conn, wsMu, nodeID, ws.AgentUpdateStatusPayload{Revision: update.Revision, Error: err.Error()})
+	}
+}
+
+func writeAgentUpdateStatus(conn *websocket.Conn, wsMu *sync.Mutex, nodeID string, status ws.AgentUpdateStatusPayload) {
+	payload, _ := json.Marshal(status)
+	wsMu.Lock()
+	defer wsMu.Unlock()
+	_ = conn.WriteJSON(ws.WSMessage{Type: ws.MsgUpdateStatus, NodeID: nodeID, Payload: payload})
 }
 
 func parseMasterURLs(masterURL string) []string {

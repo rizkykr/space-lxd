@@ -16,6 +16,7 @@ var publicPrefixes = []string{
 	"/api/csp-report",
 	"/api/nodes/register", // agent self-registration (gated by join token + secret check)
 	"/join.sh",
+	"/upgrade-agent.sh", // fixed root helper installed by worker join
 	"/downloads/",
 	"/download/",
 	"/ws/agent", // agent control channel (auth via per-node secret token)
