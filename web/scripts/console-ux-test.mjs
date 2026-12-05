@@ -483,16 +483,21 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await update.route('**/api/system/version', route => route.fulfill({ json: { has_update: true, latest_commit: 'abcdef0', current_commit: '123abcd' } }));
   let statusChecks = 0;
   let updateAttempts = 0;
+  let firstRunChecks = 0;
   await update.route('**/api/system/update', route => {
     if (route.request().method() === 'POST') {
       updateAttempts += 1;
       return route.fulfill({ status: 202, json: { id: 'previous', state: 'failed' } });
     }
-    if (updateAttempts === 1) return route.fulfill({ json: { id: 'failed-run', state: 'failed', result: 'exit-code', log: 'FAIL Build failed' } });
+    if (updateAttempts === 1) {
+      firstRunChecks += 1;
+      const state = firstRunChecks === 1 ? 'running' : 'failed';
+      return route.fulfill({ json: { id: 'failed-run', state, result: 'exit-code', log: '[3/5] Fetch and build the application' } });
+    }
     statusChecks += 1;
     if (statusChecks === 1) return route.fulfill({ json: { id: 'previous', state: 'failed' } });
     if (statusChecks === 2) return route.fulfill({ status: 503 });
-    return route.fulfill({ json: { id: 'current', state: 'succeeded', log: 'OK Starting the master and checking its API' } });
+    return route.fulfill({ json: { id: 'current', state: 'succeeded', log: '[5/5] Start the master and check its API' } });
   });
   await update.goto(base);
   const updateButton = update.getByRole('banner').getByRole('button', { name: 'Update Available (abcdef0)' });
@@ -518,11 +523,14 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await updateDialog.locator('[type=button][disabled]').first().waitFor();
   await update.keyboard.press('Escape');
   assert.equal(await updateDialog.isVisible(), true);
-  await updateDialog.getByText('FAIL Build failed', { exact: true }).waitFor();
+  await updateDialog.getByText('Building application', { exact: true }).waitFor();
+  await updateDialog.getByText('Step 3 of 5', { exact: true }).waitFor();
+  await updateDialog.getByText('60%', { exact: true }).waitFor();
+  assert.equal(await updateDialog.locator('[role="status"][aria-atomic="true"] > *').count(), 3, 'update status stays within three lines');
   await updateDialog.getByText(/host updater failed.*exit-code/).waitFor();
   await runUpdate.click();
-  await updateDialog.getByText('OK Starting the master and checking its API', { exact: true }).waitFor();
-  await updateDialog.getByText('Update finished. The master API is ready.', { exact: true }).waitFor();
+  await updateDialog.getByText('Update complete', { exact: true }).waitFor();
+  await updateDialog.getByText('The master is up to date and responding', { exact: true }).waitFor();
   await update.getByRole('button', { name: 'Reload dashboard' }).waitFor();
   assert.equal(statusChecks, 3);
   await update.close();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery } from '../../utils/queries';
 import { useLocation, useNavigate } from '@tanstack/react-router';
@@ -15,6 +15,12 @@ import {
 import { useI18n } from '../../i18n';
 import { useTheme } from '../../theme';
 import { DialogClose, NativeDialog } from '../ui/native-dialog';
+import {
+  createUpdateProgress,
+  failUpdateProgress,
+  finishUpdateProgress,
+  updateProgressFromLines,
+} from '../../utils/systemUpdateProgress';
 
 export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav }) {
   const { t } = useI18n();
@@ -29,9 +35,8 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
   }));
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [updateLogs, setUpdateLogs] = useState([]);
+  const [updateProgress, setUpdateProgress] = useState(null);
   const [updateSuccess, setUpdateSuccess] = useState(false);
-  const updateLogRef = useRef(null);
   const updateDisabled = versionInfo?.dashboard_update_enabled === false;
   const versionKnown = Boolean(versionInfo?.current_commit && versionInfo.current_commit !== 'v1.0.0' && versionInfo.latest_commit);
   const upToDate = !versionError && versionKnown && !versionInfo.has_update;
@@ -39,14 +44,10 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
     setShowUpdateModal(true);
     void checkVersion();
   };
-  useEffect(() => {
-    const log = updateLogRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [updateLogs]);
-
   const handleStartUpdate = async () => {
     setUpdating(true);
-    setUpdateLogs([t('header.commence')]);
+    const queuedProgress = createUpdateProgress(t);
+    setUpdateProgress(queuedProgress);
     setUpdateSuccess(false);
 
     try {
@@ -55,8 +56,7 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
 
       if (res.status === 202) {
         const previous = await res.json();
-        const queued = t('header.updateQueued');
-        setUpdateLogs([queued]);
+        setUpdateProgress(queuedProgress);
         const deadline = Date.now() + 31 * 60_000;
         let complete = false;
         while (Date.now() < deadline) {
@@ -67,13 +67,14 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
           if (!statusResponse?.ok) continue;
           const status = await statusResponse.json().catch(() => null);
           if (!status?.id || status.id === previous.id) continue;
-          if (status.log) setUpdateLogs([queued, ...status.log.split('\n')]);
+          if (status.log) {
+            setUpdateProgress(current => updateProgressFromLines(status.log.split('\n'), current, t));
+          }
           if (status.state === 'failed') {
             const reason = status.result ? ` (${status.result})` : '';
             throw new Error(`${t('header.updateServiceFailed')}${reason}`);
           }
           if (status.state === 'succeeded') {
-            setUpdateLogs(prev => [...prev, t('header.updateVerified')]);
             complete = true;
             break;
           }
@@ -88,7 +89,9 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
         const appendLines = (lines) => {
           const messages = lines.map(line => line.trim()).filter(Boolean);
           if (messages.includes('SPACE_LXD_UPDATE_COMPLETE')) complete = true;
-          setUpdateLogs(prev => [...prev, ...messages.filter(line => line !== 'SPACE_LXD_UPDATE_COMPLETE')]);
+          setUpdateProgress(current => updateProgressFromLines(
+            messages.filter(line => line !== 'SPACE_LXD_UPDATE_COMPLETE'), current, t,
+          ));
         };
         while (true) {
           const { value, done } = await reader.read();
@@ -103,8 +106,9 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
       }
 
       setUpdateSuccess(true);
+      setUpdateProgress(finishUpdateProgress(t));
     } catch (e) {
-      setUpdateLogs((prev) => [...prev, `❌ Error: ${e.message}`]);
+      setUpdateProgress(current => failUpdateProgress(e.message, current ?? queuedProgress, t));
       setUpdateSuccess(false);
     } finally {
       setUpdating(false);
@@ -248,13 +252,28 @@ export function TopHeader({ user, navigationOpen, onLogout, onToggleMobileNav })
               </div>
             )}
 
-            {updateLogs.length > 0 && (
-              <div ref={updateLogRef} className="bg-black/80 rounded-lg p-3 border border-border font-mono text-xs max-h-[38dvh] min-h-24 overflow-y-auto text-zinc-300">
-                {updateLogs.map((log, idx) => (
-                  <div key={idx} className="leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {log}
-                  </div>
-                ))}
+            {updateProgress && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3" role="status" aria-live="polite" aria-atomic="true">
+                <div className="flex min-w-0 items-center justify-between gap-3 text-sm">
+                  <span className="truncate font-medium text-foreground">{updateProgress.stage}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {updateProgress.step || `${updateProgress.percent}%`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <progress
+                    className="w-full accent-emerald-500"
+                    aria-label={t('header.progressLabel')}
+                    max={100}
+                    value={updateProgress.percent}
+                  />
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
+                    {updateProgress.percent}%
+                  </span>
+                </div>
+                <p className="truncate text-xs text-muted-foreground" title={updateProgress.detail}>
+                  {updateProgress.detail}
+                </p>
               </div>
             )}
 
