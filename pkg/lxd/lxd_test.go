@@ -1,6 +1,9 @@
 package lxd
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +38,7 @@ func TestNormalizeTemplatePreset(t *testing.T) {
 
 func TestTemplateReadinessCheck(t *testing.T) {
 	checks := map[string][]string{
-		"docker": {"command -v docker", "docker compose version", "systemctl is-active"},
+		"docker": {"command -v docker", "docker compose version", "systemctl is-active", "docker info"},
 		"nginx":  {"command -v nginx", "systemctl is-active"},
 		"nodejs": {"command -v node", "command -v npm", "command -v pm2"},
 		"python": {"import fastapi, uvicorn"},
@@ -53,13 +56,71 @@ func TestTemplateReadinessCheck(t *testing.T) {
 	}
 }
 
+func TestDockerStorageSetup(t *testing.T) {
+	const fallback = `{"features":{"containerd-snapshotter":false},"storage-driver":"vfs"}`
+	for _, tc := range []struct {
+		name     string
+		mount    string
+		busy     bool
+		existing string
+		want     string
+	}{
+		{name: "overlay works", mount: `cp "$probe/lower/file" "$probe/merged/file"`},
+		{name: "busy mount stops cleanup", mount: "umount() { return 1; }", busy: true},
+		{name: "lower layer invisible", mount: "return 0", want: fallback},
+		{name: "copy-up fails", mount: `ln "$probe/lower/file" "$probe/merged/file"`, want: fallback},
+		{name: "whiteout fails", mount: `cp "$probe/lower/file" "$probe/merged/file"; rm() { [ "$1" != "$probe/merged/file" ] && command rm "$@"; }`, want: fallback},
+		{name: "overlay fails", mount: "return 32", want: fallback},
+		{name: "preserve existing config", mount: "return 32", existing: "{}", want: "{}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			config := filepath.Join(root, "docker", "daemon.json")
+			if tc.existing != "" {
+				if err := os.MkdirAll(filepath.Dir(config), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(config, []byte(tc.existing), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := strings.NewReplacer("/etc/docker", root+"/docker", "/var/lib/containerd", root+"/containerd").Replace(dockerStorageSetup)
+			script = "mount() { " + tc.mount + "; }\numount() { return 0; }\n" + script
+			out, err := exec.Command("sh", "-c", script).CombinedOutput()
+			if tc.busy {
+				files, _ := filepath.Glob(root + "/containerd/.overlay-check.*/lower/file")
+				if err == nil || len(files) != 1 {
+					t.Fatalf("must abort before deleting a mounted probe: %v, %s", err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("storage setup: %v: %s", err, out)
+			}
+			if leftovers, err := filepath.Glob(root + "/containerd/.overlay-check.*"); err != nil || len(leftovers) != 0 {
+				t.Fatalf("probe cleanup: %v, %v", leftovers, err)
+			}
+			got, err := os.ReadFile(config)
+			if tc.want == "" && os.IsNotExist(err) {
+				return
+			}
+			if err != nil || strings.TrimSpace(string(got)) != tc.want {
+				t.Fatalf("daemon config = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCloudInitState(t *testing.T) {
 	for output, want := range map[string]string{
-		"status: done":    "done",
-		"status: running": "running",
-		"status: not run": "not run",
-		"status: error":   "error",
-		"unexpected":      "unknown",
+		"status: done":                         "done",
+		"status: running":                      "running",
+		"status: not run":                      "not run",
+		"status: error":                        "error",
+		"unexpected":                           "unknown",
+		"extended_status: done\nstatus: error": "error",
+		"status: done-with-errors":             "unknown",
+		"STATUS:   Running\r\n":                "running",
 	} {
 		if got := cloudInitState(output); got != want {
 			t.Errorf("cloudInitState(%q) = %q, want %q", output, got, want)

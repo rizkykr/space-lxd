@@ -24,6 +24,14 @@ if [ ! -f "$INSTALL_SH" ]; then
   exit 1
 fi
 
+# Refuse to run a production installer that ignores the fixture paths.
+for setting in SPACE_LXD_APP_DIR SPACE_LXD_STATE_DIR SPACE_LXD_ETC_DIR SPACE_LXD_BIN_DIR SPACE_LXD_OS_RELEASE; do
+  if ! grep -qw "$setting" "$INSTALL_SH"; then
+    echo "Unsafe installer test: $INSTALL_SH does not support $setting" >&2
+    exit 1
+  fi
+done
+
 # The installer needs root (it writes to /opt, /etc and systemd). When we are
 # not root, retry inside a user namespace where we are root.
 if [ "$(id -u)" -ne 0 ]; then

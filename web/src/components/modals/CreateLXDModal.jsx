@@ -126,6 +126,8 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
     });
   }, [caps]);
 
+  const requiresNesting = form.type !== 'virtual-machine' && ['docker', 'nodejs'].includes(form.template_preset);
+  const nesting = requiresNesting || form.nesting;
   const targetNode = nodes.find(n => n.id === form.node_id) || nodes[0];
   const targetNodeName = targetNode?.name || form.node_id;
 
@@ -155,43 +157,35 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
       const res = await fetch(`/api/nodes/${form.node_id}/action?stream=true`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'launch', ...form })
+        body: JSON.stringify({ action: 'launch', ...form, nesting })
       });
 
-      let isSuccess = false;
+      let lastLine = '';
+      let failure = '';
+      const recordLine = (line) => {
+        const message = line.trim();
+        if (!message) return;
+        appendLog(message);
+        lastLine = message;
+        if (message.startsWith('❌')) failure = message;
+      };
 
       if (res.body) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
-
         while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
+          buffer += decoder.decode(value, { stream: !done });
           const lines = buffer.split('\n');
           buffer = lines.pop();
-
-          for (const line of lines) {
-            const cleanLine = line.trim();
-            if (cleanLine) {
-              appendLog(cleanLine);
-              if (cleanLine.includes('✅ SUCCESS')) {
-                isSuccess = true;
-              }
-            }
-          }
+          for (const line of lines) recordLine(line);
+          if (done) break;
         }
-
-        if (buffer.trim()) {
-          const cleanBuf = buffer.trim();
-          appendLog(cleanBuf);
-          if (cleanBuf.includes('✅ SUCCESS')) isSuccess = true;
-        }
+        recordLine(buffer);
       }
 
-      if (isSuccess) {
+      if (res.ok && !failure && /^✅ SUCCESS(:|$)/.test(lastLine)) {
         setTimeout(() => {
           setIsDeploying(false);
           setCreatedSuccessData({
@@ -207,8 +201,8 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
           });
         }, 1000);
       } else {
-        setDialogError(t('wizard.deployFailed'));
-        setTimeout(() => setIsDeploying(false), 2000);
+        setDialogError(failure || t('wizard.deployFailed'));
+        setIsDeploying(false);
       }
     } catch (e) {
       appendLog(`❌ ${t('wizard.networkError', { msg: e.message })}`);
@@ -233,7 +227,10 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
     setStep(Math.min(6, step + 1));
   };
 
-  const distributions = getImageVersions(catalog?.images ?? [], form.type);
+  const distributions = React.useMemo(
+    () => getImageVersions(catalog?.images ?? [], form.type),
+    [catalog?.images, form.type],
+  );
   const selectedDistribution = distributions.find(item => item.id === distribution);
   const versionLabel = (version) => {
     if (version === 'lts') return t('wizard.latestUbuntuLTS');
@@ -515,7 +512,6 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
                       onChange={(e) => handleNameChange(e.target.value)}
                       className="h-11 text-sm"
                       required
-                      data-dialog-autofocus
                     />
                     {showNameError && !form.name && <p id="instance-name-error" role="alert" className="text-sm text-destructive">{t('wizard.nameRequired')}</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground font-mono">
@@ -994,8 +990,8 @@ export function CreateLXDModal({ nodes, initialNodeId, initialConfig, onClose })
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <AdvancedToggle
                         id="chk_wizard_nesting"
-                        checked={form.nesting}
-                        disabled={form.type === 'virtual-machine' || Boolean(caps && !caps.can_nesting)}
+                        checked={nesting}
+                        disabled={requiresNesting || form.type === 'virtual-machine' || Boolean(caps && !caps.can_nesting)}
                         onChange={(e) => setForm({ ...form, nesting: e.target.checked })}
                         label={t('wizard.nesting')}
                         desc={t('wizard.nestingDesc')}

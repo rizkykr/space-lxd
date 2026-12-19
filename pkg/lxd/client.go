@@ -721,9 +721,10 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	}
 
 	var postRunCmd string
+	prepareDockerStorage := !isVM && opts.Nesting && (templatePreset == "none" || templatePreset == "docker")
 	switch templatePreset {
 	case "docker":
-		postRunCmd = "curl -fsSL https://get.docker.com | sh && apt-get update && apt-get install -y docker-compose-plugin"
+		postRunCmd = "apt-get update && apt-get install -y ca-certificates curl && curl -fsSL https://get.docker.com -o /run/space-lxd-docker.sh && sh /run/space-lxd-docker.sh && apt-get install -y docker-compose-plugin && systemctl enable --now docker && timeout 120 docker run --rm hello-world"
 	case "nginx":
 		postRunCmd = "apt-get update && apt-get install -y nginx"
 	case "nodejs":
@@ -732,8 +733,17 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 		postRunCmd = "apt-get update && apt-get install -y python3 python3-pip python3-venv && python3 -m pip install --break-system-packages fastapi uvicorn"
 	}
 
+	if prepareDockerStorage || postRunCmd != "" {
+		userDataParts = append(userDataParts, "runcmd:")
+	}
+	if prepareDockerStorage {
+		userDataParts = append(userDataParts, "  - |")
+		for _, line := range strings.Split("set -e\n(\n"+dockerStorageSetup+")", "\n") {
+			userDataParts = append(userDataParts, "    "+line)
+		}
+	}
 	if postRunCmd != "" {
-		userDataParts = append(userDataParts, "runcmd:", fmt.Sprintf("  - %s", postRunCmd))
+		userDataParts = append(userDataParts, fmt.Sprintf("  - %s", postRunCmd))
 		if logFn != nil {
 			logFn(fmt.Sprintf("📦 Preset template Cloud-Init: %s", templatePreset))
 		}
@@ -789,9 +799,9 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 	defer cancel()
 	out, err := exec.CommandContext(ctx, lxcBin, args...).CombinedOutput()
 	if err == nil {
-		if templatePreset != "none" {
+		if templatePreset != "none" || prepareDockerStorage {
 			if logFn != nil {
-				logFn(fmt.Sprintf("⏳ Menunggu Cloud-Init menyelesaikan template %s...", templatePreset))
+				logFn("⏳ Menunggu Cloud-Init menyelesaikan konfigurasi instance...")
 			}
 			if err := waitForTemplateSetup(name, templatePreset, logFn); err != nil {
 				return fmt.Errorf("instance %q sudah berjalan, tetapi template %q belum siap: %w", name, templatePreset, err)
@@ -827,6 +837,32 @@ func (c *Client) LaunchInstanceStream(opts LaunchOptions, logFn func(string)) er
 
 const templateSetupTimeout = 10 * time.Minute
 
+// Probe the guest's actual mount before Docker is installed, including on clean instances.
+const dockerStorageSetup = `set -eu
+config=/etc/docker/daemon.json
+[ ! -e "$config" ] || exit 0
+mkdir -p /var/lib/containerd
+probe=$(mktemp -d /var/lib/containerd/.overlay-check.XXXXXX)
+mkdir "$probe/lower" "$probe/upper" "$probe/work" "$probe/merged"
+printf base > "$probe/lower/file"
+overlay_ok=false
+if mount -t overlay overlay -o "lowerdir=$probe/lower,upperdir=$probe/upper,workdir=$probe/work,userxattr,index=off" "$probe/merged"; then
+  # Exercise copy-up and whiteout creation before trusting the mount.
+  if [ -f "$probe/merged/file" ] && printf changed >> "$probe/merged/file" &&
+     [ "$(cat "$probe/lower/file")" = base ] && rm "$probe/merged/file" &&
+     [ ! -e "$probe/merged/file" ]; then
+    overlay_ok=true
+  fi
+  umount "$probe/merged"
+fi
+rm -rf -- "$probe"
+if [ "$overlay_ok" = false ]; then
+  echo 'OverlayFS probe failed; configuring Docker to use vfs.'
+  mkdir -p /etc/docker
+  (set -C; printf '%s\n' '{"features":{"containerd-snapshotter":false},"storage-driver":"vfs"}' > "$config")
+fi
+`
+
 func waitForTemplateSetup(name, preset string, logFn func(string)) error {
 	check := templateReadinessCheck(preset)
 	if check == "" {
@@ -851,7 +887,7 @@ func waitForTemplateSetup(name, preset string, logFn func(string)) error {
 			return fmt.Errorf("Cloud-Init gagal: %s", strings.TrimSpace(string(out)))
 		}
 		if logFn != nil && time.Now().After(statusLogAt) {
-			logFn(fmt.Sprintf("⏳ Cloud-Init masih memasang template %s...", preset))
+			logFn("⏳ Cloud-Init masih mengonfigurasi instance...")
 			statusLogAt = time.Now().Add(30 * time.Second)
 		}
 		select {
@@ -862,7 +898,7 @@ func waitForTemplateSetup(name, preset string, logFn func(string)) error {
 	}
 
 	if logFn != nil {
-		logFn(fmt.Sprintf("🔎 Memverifikasi layanan template %s...", preset))
+		logFn("🔎 Memverifikasi kesiapan instance...")
 	}
 	readyBy := time.NewTimer(45 * time.Second)
 	defer readyBy.Stop()
@@ -885,9 +921,14 @@ func waitForTemplateSetup(name, preset string, logFn func(string)) error {
 }
 
 func cloudInitState(output string) string {
-	output = strings.ToLower(output)
-	for _, state := range []string{"done", "error", "not run", "running"} {
-		if strings.Contains(output, "status: "+state) {
+	for _, line := range strings.Split(strings.ToLower(output), "\n") {
+		state, ok := strings.CutPrefix(strings.TrimSpace(line), "status:")
+		if !ok {
+			continue
+		}
+		state = strings.TrimSpace(state)
+		switch state {
+		case "done", "error", "not run", "running":
 			return state
 		}
 	}
@@ -896,8 +937,10 @@ func cloudInitState(output string) string {
 
 func templateReadinessCheck(preset string) string {
 	switch preset {
+	case "none":
+		return "true"
 	case "docker":
-		return "command -v docker >/dev/null || { echo 'docker is missing'; exit 1; }; docker compose version >/dev/null || { echo 'Docker Compose plugin is missing'; exit 1; }; systemctl is-active --quiet docker || { echo 'docker service is not active'; exit 1; }"
+		return "command -v docker >/dev/null || { echo 'docker is missing'; exit 1; }; docker compose version >/dev/null || { echo 'Docker Compose plugin is missing'; exit 1; }; systemctl is-active --quiet docker || { echo 'docker service is not active'; exit 1; }; docker info >/dev/null"
 	case "nginx":
 		return "command -v nginx >/dev/null || { echo 'nginx is missing'; exit 1; }; systemctl is-active --quiet nginx || { echo 'nginx service is not active'; exit 1; }"
 	case "nodejs":

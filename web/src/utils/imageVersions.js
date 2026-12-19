@@ -35,7 +35,7 @@ export function getImageVersions(images, type, currentYear = new Date().getUTCFu
     }
     if (!groups.has(distro)) groups.set(distro, new Map());
     const versions = groups.get(distro);
-    if (!versions.has(version) || versions.get(version).endsWith('/cloud')) {
+    if (!versions.has(version) || alias.endsWith('/cloud')) {
       versions.set(version, alias);
     }
   }

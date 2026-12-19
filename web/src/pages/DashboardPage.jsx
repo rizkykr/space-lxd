@@ -11,8 +11,19 @@ export function DashboardPage() {
   const { nodes, clusterPending, clusterError, retryCluster, connected, onOpenAddNode, onOpenCreateLXD } = useOutletContext();
   const { t } = useI18n();
   const [search, setSearch] = useState('');
-  const instances = nodes.flatMap(node => (node.instances ?? []).map(instance => ({ instance, node })));
-  const running = instances.filter(({ instance }) => instance.status?.toLowerCase() === 'running').length;
+  const query = search.trim().toLowerCase();
+  const visible = [];
+  let total = 0, running = 0, matches = 0;
+  for (const node of nodes) {
+    const hostMatches = !query || node.name?.toLowerCase().includes(query);
+    for (const instance of node.instances ?? []) {
+      total++;
+      if (instance.status?.toLowerCase() === 'running') running++;
+      if (!hostMatches && !instance.name?.toLowerCase().includes(query) && !instance.ipv4?.toLowerCase().includes(query)) continue;
+      matches++;
+      if (visible.length < 12) visible.push({ instance, node });
+    }
+  }
   const online = nodes.filter(node => node.status === 'online');
   const resources = online.reduce((sum, node) => ({
     cpu: sum.cpu + (node.cpu_usage_pct || 0),
@@ -21,12 +32,9 @@ export function DashboardPage() {
     disk: sum.disk + (node.storage_used_gb || 0),
     diskTotal: sum.diskTotal + (node.storage_total_gb || 0),
   }), { cpu: 0, ram: 0, ramTotal: 0, disk: 0, diskTotal: 0 });
-  const query = search.trim().toLowerCase();
-  const visible = instances.filter(({ instance, node }) =>
-    [instance.name, instance.ipv4, node.name].some(value => value?.toLowerCase().includes(query)));
   const metrics = [
     [Server, 'dash.activeNodes', `${online.length} / ${nodes.length}`],
-    [Layers3, 'dash.totalLxds', instances.length],
+    [Layers3, 'dash.totalLxds', total],
     [Activity, 'common.running', running],
   ];
   const capacity = [
@@ -70,7 +78,7 @@ export function DashboardPage() {
           {visible.length ? <>
             <Table>
               <thead><tr><th scope="col">{t('console.instance')}</th><th scope="col" className="console-inventory-desktop">{t('console.host')}</th><th scope="col" className="console-inventory-desktop">{t('console.address')}</th><th scope="col">{t('console.status')}</th></tr></thead>
-              <tbody>{visible.slice(0, 12).map(({ instance, node }) => (
+              <tbody>{visible.map(({ instance, node }) => (
                 <tr key={`${node.id}/${instance.name}`}>
                   <th scope="row"><Link to="/lxds/$nodeId/$lxdName" params={{ nodeId: node.id, lxdName: instance.name }}><Box aria-hidden="true" />{instance.name}</Link>
                     <small className="console-inventory-mobile">{node.name}{instance.ipv4 && instance.ipv4 !== '—' ? ` · ${instance.ipv4}` : ''}</small>
@@ -80,7 +88,7 @@ export function DashboardPage() {
                 </tr>
               ))}</tbody>
             </Table>
-            {visible.length > 12 && <p className="console-table-note">{t('console.showing', { shown: 12, total: visible.length })}</p>}
+            {matches > visible.length && <p className="console-table-note">{t('console.showing', { shown: visible.length, total: matches })}</p>}
           </> : <div className="console-empty"><Box aria-hidden="true" /><p>{t(search ? 'console.noMatches' : connected ? 'console.noInstances' : 'console.awaiting')}</p></div>}
         </Card>
 

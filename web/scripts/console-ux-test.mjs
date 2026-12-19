@@ -50,12 +50,14 @@ async function makePage(viewport, { auth = true, setup = false, theme = 'light',
     if (url.pathname === '/api/auth/status') return route.fulfill({ json: { setup_completed: !setup, user: auth ? { username: 'admin' } : null } });
     if (url.pathname === '/api/system/version') return route.fulfill({ json: {} });
     if (url.pathname === '/api/images') return route.fulfill({ json: {
-      images: [{ alias: 'ubuntu:24.04', type: 'container' }, { alias: 'images:debian/13', type: 'container' }],
+      images: [{ alias: 'ubuntu:24.04', type: 'container' }, { alias: 'images:debian/13/cloud', type: 'container' }, { alias: 'images:debian/13', type: 'container' }],
     } });
     if (url.pathname === '/api/nodes/local-master/action') {
       const payload = route.request().postDataJSON();
       if (payload.action !== "launch") return route.fulfill({ json: {} });
+      const firstAttempt = !launchPayload;
       launchPayload = payload;
+      if (firstAttempt) return route.fulfill({ contentType: 'text/plain', body: '❌ Launch Error: OverlayFS failed before ✅ SUCCESS' });
       return route.fulfill({ contentType: 'text/plain', body: '✅ SUCCESS\n' });
     }
     if (url.pathname === '/api/logs') return route.fulfill({ json: [
@@ -188,16 +190,21 @@ const mobile = await makePage({ width: 320, height: 760 }, { theme: 'dark', firs
   await instanceName.fill('web-test');
   await wizard.getByRole('button', { name: 'Next: Choose OS Image' }).click();
   await wizard.getByLabel('Distribution').selectOption('debian');
-  await wizard.getByLabel('Version', { exact: true }).selectOption('images:debian/13');
+  await wizard.getByLabel('Version', { exact: true }).selectOption('images:debian/13/cloud');
   for (const label of ['Next: Hardware Specs', 'Next: Access & SSH', 'Next: App Template', 'Next: Review Summary']) {
+    if (label === 'Next: Review Summary') await wizard.getByRole('button', { name: 'Docker Host' }).click();
     await wizard.getByRole('button', { name: label }).click();
     assert.equal(await wizard.evaluate(el => el.scrollWidth <= window.innerWidth), true, label);
   }
   assert.equal(launchPayload, undefined, 'Entering review must not submit the launch request');
   await wizard.getByRole('button', { name: 'Launch & Deploy LXD Container' }).click();
+  await wizard.getByRole('alert').filter({ hasText: 'OverlayFS failed' }).waitFor();
+  await wizard.getByRole('button', { name: 'Launch & Deploy LXD Container' }).click();
   await wizard.getByRole('button', { name: 'Done & Close' }).click();
   assert.equal(launchPayload.name, 'web-test');
-  assert.equal(launchPayload.image, 'images:debian/13');
+  assert.equal(launchPayload.image, 'images:debian/13/cloud');
+  assert.equal(launchPayload.template_preset, 'docker');
+  assert.equal(launchPayload.nesting, true);
   await wizard.waitFor({ state: 'hidden' });
   await mobile.getByRole('button', { name: 'Add Worker Node' }).click();
   const joinDialog = mobile.getByRole('dialog', { name: 'Add New Worker Node Server' });
